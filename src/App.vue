@@ -838,7 +838,17 @@ onMounted(() => { void initialize() })
 
     <footer class="page-footer">
       <span>下载簿 · APP DOWNLOAD LEDGER</span>
-      <span>仅展示聚合数据 · 不采集用户级信息</span>
+      <span class="footer-meta">
+        <span>仅展示聚合数据 · 不采集用户级信息</span>
+        <span class="footer-sep" aria-hidden="true">·</span>
+        <a
+          class="footer-link"
+          href="https://github.com/xuxiaowei-com-cn/app-dl-stats"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="打开 app-dl-stats 源码仓库"
+        >源码仓库 <span aria-hidden="true">↗</span></a>
+      </span>
     </footer>
   </div>
 </template>
