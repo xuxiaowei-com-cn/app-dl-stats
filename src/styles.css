@@ -386,6 +386,27 @@ tr.missing td, tr.missing th { color: var(--muted); }
   .page-footer { flex-direction: column; gap: 4px; }
   .footer-meta { justify-content: flex-start; }
 }
+@media (max-width: 640px) {
+  .table-scroll { overflow-x: hidden; }
+  .table-scroll table { display: block; width: 100%; min-width: 0; }
+  .table-scroll thead { display: none; }
+  .table-scroll tbody { display: flex; flex-direction: column; gap: 10px; padding: 10px 0 7px; }
+  .table-scroll tbody tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr)); gap: 9px 14px; padding: 12px 13px 11px; border: 1px solid var(--line); border-radius: 13px; background: rgba(251, 250, 245, 0.55); }
+  .table-scroll tbody tr:hover { background: rgba(29, 91, 69, 0.035); }
+  .table-scroll tbody th { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 7px; padding: 0 0 8px; border-bottom: 1px solid var(--line); color: var(--ink); font-family: var(--sans); font-size: 12px; font-weight: 600; line-height: 1.45; text-align: left; white-space: normal; }
+  .table-scroll tbody th span { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .table-scroll tbody th small { margin: 0 0 0 auto; font-size: 9.5px; font-weight: 400; }
+  .table-scroll tbody td { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 3px; padding: 0; border: 0; color: var(--ink-soft); font-size: 10px; text-align: left; }
+  .table-scroll tbody td::before { content: attr(data-label); color: var(--muted); font-size: 9.5px; font-weight: 500; letter-spacing: 0.03em; }
+  .table-scroll tbody td strong { display: block; color: var(--ink); font-size: 18px; font-weight: 650; line-height: 1.15; }
+  .table-scroll tbody td small { margin-top: 0; color: var(--muted); font-size: 9px; line-height: 1.4; white-space: nowrap; }
+  .table-scroll tbody td .dash { color: var(--line-strong); }
+  .table-scroll .col-total { grid-column: 1 / -1; display: flex; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 5px 9px; padding-top: 8px; border-top: 1px solid var(--line); background: transparent; }
+  .table-scroll .col-total::before { color: var(--ink-soft); font-size: 10px; font-weight: 600; }
+  .table-scroll .col-total strong { color: var(--forest-deep); font-size: 15px; }
+  .table-scroll .col-total small { margin-left: auto; }
+  .table-scroll tr.missing th { color: var(--muted); }
+}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

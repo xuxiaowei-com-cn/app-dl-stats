@@ -402,10 +402,10 @@ defineExpose({ refresh: loadGithub })
               <tbody>
                 <tr v-for="asset in filteredAssets" :key="`${asset.sourceId}:${asset.id}`">
                   <th scope="row" :title="asset.name">{{ asset.name }}</th>
-                  <td><a :href="asset.releaseUrl" target="_blank" rel="noopener noreferrer">{{ asset.releaseTag }}</a></td>
-                  <td><span class="type-chip">{{ asset.assetType }}</span></td>
-                  <td>{{ formatBytes(asset.size) }}</td>
-                  <td class="asset-count"><strong>{{ numberFormat(asset.downloadCount) }}</strong></td>
+                  <td data-label="版本"><a :href="asset.releaseUrl" target="_blank" rel="noopener noreferrer">{{ asset.releaseTag }}</a></td>
+                  <td data-label="类型"><span class="type-chip">{{ asset.assetType }}</span></td>
+                  <td data-label="大小">{{ formatBytes(asset.size) }}</td>
+                  <td class="asset-count" data-label="下载次数"><strong>{{ numberFormat(asset.downloadCount) }}</strong></td>
                 </tr>
               </tbody>
             </table>
@@ -536,7 +536,7 @@ defineExpose({ refresh: loadGithub })
   .github-grid, .github-lower-grid { grid-template-columns: 1fr; }
   .github-notes-panel { margin-bottom: 0; }
 }
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   .github-head { align-items: flex-start; flex-direction: column; gap: 9px; }
   .github-head h2 { font-size: 27px; }
   .github-hero { padding: 20px 19px; }
@@ -551,6 +551,16 @@ defineExpose({ refresh: loadGithub })
   .asset-filters { width: 100%; justify-content: flex-start; }
   .asset-search { width: 100%; }
   .asset-search input { width: 100%; }
+  .asset-table-scroll { max-height: 560px; overflow-x: hidden; }
+  .asset-table { display: block; width: 100%; min-width: 0; }
+  .asset-table thead { display: none; }
+  .asset-table tbody { display: flex; flex-direction: column; gap: 9px; padding: 10px 0 7px; }
+  .asset-table tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; padding: 12px 11px 11px; border: 1px solid var(--line); border-radius: 13px; background: rgba(251, 250, 245, 0.55); }
+  .asset-table tbody th { grid-column: 1 / -1; max-width: none; overflow: visible; padding: 0 0 8px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 10.5px; font-weight: 600; line-height: 1.5; text-align: left; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+  .asset-table tbody td { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 0; border: 0; color: var(--ink-soft); font-size: 11px; text-align: left; }
+  .asset-table tbody td::before { content: attr(data-label); color: var(--muted); font-size: 9px; font-weight: 500; letter-spacing: 0.03em; }
+  .asset-count { text-align: left !important; }
+  .asset-count strong { font-size: 14px !important; }
   .github-notes-panel { padding: 20px 17px; }
   .github-notes li { grid-template-columns: 1fr; gap: 2px; }
   .github-meta { gap: 4px 14px; }

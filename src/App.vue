@@ -758,7 +758,7 @@ onMounted(() => { void initialize() })
                         <span>{{ row.date }}</span>
                         <small>{{ row.weekday }}</small>
                       </th>
-                      <td v-for="cell in row.perListing" :key="cell.id">
+                      <td v-for="cell in row.perListing" :key="cell.id" :data-label="cell.label">
                         <template v-if="!cell.inScope">
                           <span class="dash">未开始</span>
                         </template>
@@ -768,7 +768,7 @@ onMounted(() => { void initialize() })
                         </template>
                         <span v-else class="dash">—</span>
                       </td>
-                      <td class="col-total">
+                      <td class="col-total" data-label="合计">
                         <template v-if="row.hasData">
                           <strong>{{ numberFormat(row.totalDownloads) }}</strong>
                           <small>新 {{ numberFormat(row.newDownloads) }} · 更 {{ numberFormat(row.updateDownloads) }}</small>

@@ -340,10 +340,10 @@ defineExpose({ refresh: loadModels })
                 <tbody>
                   <tr v-for="row in rows" :key="row.deviceName">
                     <th scope="row" :title="row.deviceName">{{ row.deviceName }}</th>
-                    <td>{{ numberFormat(row.newDownloads) }}</td>
-                    <td>{{ numberFormat(row.updateDownloads) }}</td>
-                    <td><strong>{{ numberFormat(row.totalDownloads) }}</strong></td>
-                    <td>{{ share(row) }}</td>
+                    <td data-label="新下载">{{ numberFormat(row.newDownloads) }}</td>
+                    <td data-label="更新">{{ numberFormat(row.updateDownloads) }}</td>
+                    <td data-label="合计"><strong>{{ numberFormat(row.totalDownloads) }}</strong></td>
+                    <td data-label="占比">{{ share(row) }}</td>
                   </tr>
                 </tbody>
               </table>
@@ -438,7 +438,27 @@ defineExpose({ refresh: loadModels })
   .model-panel { padding: 18px 14px 15px; }
   .model-notes { padding: 20px 17px; }
   .model-notes-grid { grid-template-columns: 1fr; }
-  .model-bar-row { grid-template-columns: 22px minmax(72px, 1fr) minmax(40px, 1fr) 48px 38px; gap: 6px; }
+  .model-bar-row {
+    grid-template-columns: 22px minmax(0, 1fr) 44px 38px;
+    grid-template-areas:
+      "rank name count percent"
+      ". track track track";
+    row-gap: 7px;
+  }
+  .model-rank { grid-area: rank; align-self: start; padding-top: 1px; }
+  .model-name { grid-area: name; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+  .model-track { grid-area: track; }
+  .model-count { grid-area: count; align-self: baseline; }
+  .model-percent { grid-area: percent; align-self: baseline; }
+  .model-table-scroll { max-height: 560px; overflow-x: hidden; }
+  .model-table-scroll table { display: block; width: 100%; min-width: 0; }
+  .model-table-scroll thead { display: none; }
+  .model-table-scroll tbody { display: flex; flex-direction: column; gap: 9px; padding: 10px 0 7px; }
+  .model-table-scroll tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; padding: 12px 12px 11px; border: 1px solid var(--line); border-radius: 13px; background: rgba(251, 250, 245, 0.55); }
+  .model-table-scroll tbody th { grid-column: 1 / -1; max-width: none; overflow: visible; padding: 0 0 8px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 12px; font-weight: 600; line-height: 1.45; text-align: left; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+  .model-table-scroll tbody td { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 0; border: 0; color: var(--ink-soft); font-size: 12px; text-align: left; }
+  .model-table-scroll tbody td::before { content: attr(data-label); color: var(--muted); font-size: 9px; font-weight: 500; letter-spacing: 0.03em; }
+  .model-table-scroll tbody td strong { font-size: 14px; line-height: 1.2; }
   .model-panel-head h3 { font-size: 22px; }
   .model-meta { gap: 4px 14px; }
 }
