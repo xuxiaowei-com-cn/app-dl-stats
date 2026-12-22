@@ -241,6 +241,21 @@ export interface FetchHuaweiReportParams {
   timeoutMs?: number
 }
 
+async function fetchWithTimeout(
+  fetchImpl: typeof fetch,
+  input: URL,
+  init: Omit<RequestInit, 'signal'>,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetchImpl(input, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * 拉取一个 ≤180 天的华为官方下载安装报表 CSV 原文。
  * 华为接口先返回带签名的 fileURL，再下载 CSV；签名地址绝不放进错误信息。
@@ -267,7 +282,7 @@ export async function fetchHuaweiReportCsv(
   const fetchImpl = params.fetchImpl ?? fetch
   const baseUrl = (params.baseUrl ?? HUAWEI_API_BASE).replace(/\/+$/, '')
   const timeoutMs = params.timeoutMs ?? 30_000
-  const token = signHuaweiServiceAccountJwt(params.credential, params.nowSeconds)
+  const token = await signHuaweiServiceAccountJwt(params.credential, params.nowSeconds)
 
   const url = new URL(`${baseUrl}${HUAWEI_REPORT_PATHS[platform]}/${appId}`)
   url.searchParams.set('startTime', toCompactYmd(from))
@@ -279,14 +294,13 @@ export async function fetchHuaweiReportCsv(
 
   let reportUrlResponse: Response
   try {
-    reportUrlResponse = await fetchImpl(url, {
+    reportUrlResponse = await fetchWithTimeout(fetchImpl, url, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
       },
-      signal: AbortSignal.timeout(timeoutMs),
-    })
+    }, timeoutMs)
   } catch {
     throw new HuaweiReportError('huawei_api_network_error', '请求华为报表接口失败（网络错误或超时）')
   }
@@ -311,11 +325,10 @@ export async function fetchHuaweiReportCsv(
 
   let csvResponse: Response
   try {
-    csvResponse = await fetchImpl(fileUrl, {
+    csvResponse = await fetchWithTimeout(fetchImpl, fileUrl, {
       method: 'GET',
       headers: { Accept: 'text/csv, text/plain, */*' },
-      signal: AbortSignal.timeout(timeoutMs),
-    })
+    }, timeoutMs)
   } catch {
     throw new HuaweiReportError('huawei_report_download_failed', '下载华为报表文件失败（网络错误或超时）')
   }

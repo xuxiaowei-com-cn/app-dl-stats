@@ -18,8 +18,8 @@ const account = parseHuaweiServiceAccount(JSON.stringify({
 const HEADER = '日期,总下载成功次数,更新下载成功次数,新下载成功次数'
 
 describe('华为服务账号 JWT', () => {
-  it('生成可验签的 PS256 JWT，并且字段与华为要求一致', () => {
-    const token = signHuaweiServiceAccountJwt(account, 1_797_000_000)
+  it('生成可验签的 PS256 JWT，并且字段与华为要求一致', async () => {
+    const token = await signHuaweiServiceAccountJwt(account, 1_797_000_000)
     const [header, claims, signature] = token.split('.')
     const decodedHeader = JSON.parse(Buffer.from(header!, 'base64url').toString())
     const decodedClaims = JSON.parse(Buffer.from(claims!, 'base64url').toString())
