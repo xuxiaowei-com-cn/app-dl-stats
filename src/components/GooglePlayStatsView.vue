@@ -261,8 +261,14 @@ const issues = computed(() => selectedListings.value.filter((listing) =>
   (listing.lastSuccessAt === null || listing.lastError.at > listing.lastSuccessAt),
 ))
 const issueText = computed(() => issues.value
-  .map((listing) => `${listing.label}：${listing.lastError?.message ?? '同步失败'}`)
+  .map((listing) => {
+    const failures = listing.lastError?.consecutiveFailures ?? 0
+    return `${listing.label}：${listing.lastError?.message ?? '同步失败'}${failures > 1 ? `（连续失败 ${failures} 次）` : ''}`
+  })
   .join('；'))
+const hasConsecutiveFailures = computed(() =>
+  issues.value.some((listing) => (listing.lastError?.consecutiveFailures ?? 0) >= 2),
+)
 
 const rangeLabel = computed(() =>
   props.range.from === props.range.to
@@ -325,8 +331,13 @@ defineExpose({ refresh: loadGooglePlay })
         <button type="button" class="alert-link" @click="loadGooglePlay">重试</button>
       </div>
 
-      <div v-if="issueText" class="alert-banner warning" role="status">
-        <strong>Google Play 最近一次同步未成功</strong>
+      <div
+        v-if="issueText"
+        class="alert-banner"
+        :class="{ warning: !hasConsecutiveFailures }"
+        :role="hasConsecutiveFailures ? 'alert' : 'status'"
+      >
+        <strong>{{ hasConsecutiveFailures ? 'Google Play 连续同步失败' : 'Google Play 最近一次同步未成功' }}</strong>
         <span>{{ issueText }}。统计仍显示最近一次成功同步的数据。</span>
       </div>
 

@@ -277,6 +277,76 @@ describe('Google Play 报表', () => {
     expect(response.listings[0]?.reviews).toHaveLength(2)
   })
 
+  it('OAuth 与存储网络错误会重试，成功后清空连续失败次数', async () => {
+    const kv = new MemoryKV()
+    let oauthCalls = 0
+    const alwaysFailOAuth: typeof fetch = async (input) => {
+      if (new URL(String(input)).origin === 'https://oauth.test') {
+        oauthCalls += 1
+        throw new TypeError('network down')
+      }
+      throw new Error('unexpected request')
+    }
+    await expect(syncGooglePlayListing({
+      listing,
+      kv,
+      credential: account,
+      now: NOW,
+      fetchImpl: alwaysFailOAuth,
+      storageBaseUrl: 'https://storage.test',
+      retryDelaysMs: [0, 0],
+    })).rejects.toThrow(/已自动重试 2 次/)
+    expect(oauthCalls).toBe(3)
+    let snapshot = await readGooglePlaySnapshot(kv, listing)
+    expect(snapshot.lastError).toMatchObject({
+      code: 'google_play_network_error',
+      consecutiveFailures: 1,
+    })
+
+    await expect(syncGooglePlayListing({
+      listing,
+      kv,
+      credential: account,
+      now: NOW,
+      fetchImpl: alwaysFailOAuth,
+      storageBaseUrl: 'https://storage.test',
+      retryDelaysMs: [0, 0],
+    })).rejects.toThrow(/network down|网络错误/)
+    snapshot = await readGooglePlaySnapshot(kv, listing)
+    expect(snapshot.lastError?.consecutiveFailures).toBe(2)
+
+    const mock = createGoogleFetch()
+    let oauthAttempts = 0
+    let listCalls = 0
+    const flaky: typeof fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.origin === 'https://oauth.test') {
+        oauthAttempts += 1
+        if (oauthAttempts === 1) throw new TypeError('oauth transient')
+      }
+      if (url.pathname === `/storage/v1/b/${BUCKET}/o`) {
+        listCalls += 1
+        if (listCalls === 1) throw new TypeError('storage transient')
+      }
+      return mock.fetchImpl(input, init)
+    }
+    const result = await syncGooglePlayListing({
+      listing,
+      kv,
+      credential: account,
+      now: NOW,
+      fetchImpl: flaky,
+      storageBaseUrl: 'https://storage.test',
+      retryDelaysMs: [0, 0],
+    })
+    expect(result.networkRetries).toBe(2)
+    expect(oauthAttempts).toBe(2)
+    expect(listCalls).toBe(2)
+    snapshot = await readGooglePlaySnapshot(kv, listing)
+    expect(snapshot.lastError).toBeNull()
+    expect(snapshot.days).toHaveLength(4)
+  })
+
   it('同步失败时保留成功数据，并记录公开错误', async () => {
     const kv = new MemoryKV()
     await syncGooglePlayListing({

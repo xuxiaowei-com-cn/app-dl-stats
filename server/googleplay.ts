@@ -23,6 +23,7 @@ import { describeSyncError } from './sync'
 
 export const GOOGLE_PLAY_STORAGE_BASE = 'https://storage.googleapis.com'
 export const GOOGLE_PLAY_SCOPE = 'https://www.googleapis.com/auth/devstorage.read_only'
+export const GOOGLE_PLAY_RETRY_DELAYS_MS = [1000, 3000] as const
 
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const PAGE_SIZE = 1000
@@ -41,6 +42,41 @@ export class GooglePlayReportError extends Error {
     super(message)
     this.name = 'GooglePlayReportError'
     this.code = code
+  }
+}
+
+interface GoogleNetworkRetryState {
+  delaysMs: readonly number[]
+  used: number
+}
+
+function wait(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function retryNote(retry: GoogleNetworkRetryState): string {
+  return retry.used === 0 ? '' : `；本次同步已自动重试 ${retry.used} 次`
+}
+
+async function fetchGoogleWithRetry(
+  fetchImpl: typeof fetch,
+  input: URL,
+  init: Omit<RequestInit, 'signal'>,
+  timeoutMs: number,
+  retry: GoogleNetworkRetryState,
+  label: string,
+): Promise<Response> {
+  for (;;) {
+    try {
+      return await fetchWithTimeout(fetchImpl, input, init, timeoutMs)
+    } catch (error) {
+      const delay = retry.delaysMs[retry.used]
+      if (delay === undefined) throw error
+      retry.used += 1
+      console.warn(`Google Play ${label} 网络请求失败，${delay}ms 后自动重试（${retry.used}/${retry.delaysMs.length}）`)
+      await wait(delay)
+    }
   }
 }
 
@@ -173,6 +209,7 @@ async function requestAccessToken(params: {
   now: Date
   fetchImpl?: typeof fetch
   timeoutMs: number
+  retry: GoogleNetworkRetryState
 }): Promise<string> {
   let assertion: string
   try {
@@ -188,7 +225,7 @@ async function requestAccessToken(params: {
   }
   let response: Response
   try {
-    response = await fetchWithTimeout(
+    response = await fetchGoogleWithRetry(
       params.fetchImpl ?? fetch,
       new URL(params.account.tokenUri),
       {
@@ -200,9 +237,11 @@ async function requestAccessToken(params: {
         }).toString(),
       },
       params.timeoutMs,
+      params.retry,
+      'OAuth',
     )
   } catch {
-    throw new GooglePlayReportError('google_play_network_error', '请求 Google OAuth 失败（网络错误或超时）')
+    throw new GooglePlayReportError('google_play_network_error', `请求 Google OAuth 失败（网络错误或超时${retryNote(params.retry)}）`)
   }
   let body: unknown
   try {
@@ -227,6 +266,7 @@ interface GooglePlayRequestContext {
   fetchImpl?: typeof fetch
   storageBaseUrl: string
   timeoutMs: number
+  retry: GoogleNetworkRetryState
 }
 
 interface StorageObject {
@@ -252,14 +292,14 @@ function googlePlayParts(listing: ListingConfig): {
 async function fetchStorageJson(url: URL, context: GooglePlayRequestContext): Promise<unknown> {
   let response: Response
   try {
-    response = await fetchWithTimeout(context.fetchImpl ?? fetch, url, {
+    response = await fetchGoogleWithRetry(context.fetchImpl ?? fetch, url, {
       headers: {
         Accept: 'application/json',
         Authorization: `Bearer ${context.accessToken}`,
       },
-    }, context.timeoutMs)
+    }, context.timeoutMs, context.retry, '读取报表存储')
   } catch {
-    throw new GooglePlayReportError('google_play_network_error', '读取 Google Play 报表存储失败（网络错误或超时）')
+    throw new GooglePlayReportError('google_play_network_error', `读取 Google Play 报表存储失败（网络错误或超时${retryNote(context.retry)}）`)
   }
   let body: unknown
   try {
@@ -502,11 +542,11 @@ async function downloadReport(
   url.searchParams.set('alt', 'media')
   let response: Response
   try {
-    response = await fetchWithTimeout(context.fetchImpl ?? fetch, url, {
+    response = await fetchGoogleWithRetry(context.fetchImpl ?? fetch, url, {
       headers: { Authorization: `Bearer ${context.accessToken}` },
-    }, context.timeoutMs)
+    }, context.timeoutMs, context.retry, '下载报表')
   } catch {
-    throw new GooglePlayReportError('google_play_network_error', '下载 Google Play 报表失败（网络错误或超时）')
+    throw new GooglePlayReportError('google_play_network_error', `下载 Google Play 报表失败（网络错误或超时${retryNote(context.retry)}）`)
   }
   if (!response.ok) {
     throw new GooglePlayReportError('google_play_storage_error', `下载 Google Play 报表失败（HTTP ${response.status}）`)
@@ -591,6 +631,7 @@ export interface SyncGooglePlayParams {
   fetchImpl?: typeof fetch
   storageBaseUrl?: string
   timeoutMs?: number
+  retryDelaysMs?: readonly number[]
 }
 
 export interface GooglePlaySyncResult {
@@ -601,6 +642,7 @@ export interface GooglePlaySyncResult {
   devices: number
   reviews: number
   lastSuccessAt: string
+  networkRetries: number
 }
 
 export async function syncGooglePlayListing(
@@ -611,6 +653,10 @@ export async function syncGooglePlayListing(
   const now = params.now ?? new Date()
   const observedAt = now.toISOString()
   const previous = await readGooglePlaySnapshot(kv, listing)
+  const retry: GoogleNetworkRetryState = {
+    delaysMs: params.retryDelaysMs ?? GOOGLE_PLAY_RETRY_DELAYS_MS,
+    used: 0,
+  }
   try {
     const context: GooglePlayRequestContext = {
       accessToken: await requestAccessToken({
@@ -618,10 +664,12 @@ export async function syncGooglePlayListing(
         now,
         fetchImpl: params.fetchImpl,
         timeoutMs: params.timeoutMs ?? 30_000,
+        retry,
       }),
       fetchImpl: params.fetchImpl,
       storageBaseUrl: (params.storageBaseUrl ?? GOOGLE_PLAY_STORAGE_BASE).replace(/\/+$/, ''),
       timeoutMs: params.timeoutMs ?? 30_000,
+      retry,
     }
     const objects = await listReportObjects(reportBucket, context)
     const months = reportMonths(listing, objects)
@@ -690,17 +738,23 @@ export async function syncGooglePlayListing(
       devices: new Set(next.deviceDays.map((row) => row.device)).size,
       reviews: next.reviews.length,
       lastSuccessAt: observedAt,
+      networkRetries: retry.used,
     }
   } catch (error) {
+    const consecutiveFailures = (previous.lastError?.consecutiveFailures ?? 0) + 1
+    const record = describeSyncError(error)
     const failed: GooglePlaySnapshot = {
       ...previous,
       lastAttemptAt: observedAt,
-      lastError: { at: observedAt, ...describeSyncError(error) },
+      lastError: { at: observedAt, ...record, consecutiveFailures },
     }
     try {
       await writeGooglePlaySnapshot(kv, listing, failed)
     } catch {
       // 不遮蔽原始异常。
+    }
+    if (consecutiveFailures >= 2) {
+      console.error(`[alert] Google Play ${listing.id} 连续 ${consecutiveFailures} 次同步失败（${record.code}）`)
     }
     throw error
   }

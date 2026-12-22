@@ -201,6 +201,13 @@ Google Play 详情页展示当前日期范围（PT）内的安装事件、更新
 
 同步快照单独保存在 KV 的 `dlstats_v1_<listingId>_googleplay`，不改变华为按日数据。
 
+Google Play 的网络重试与告警：
+
+- Google OAuth、报表存储列表和报表下载遇到 fetch 抛出的网络错误或超时时，同一次同步最多自动重试 2 次，间隔约 1 秒、3 秒；OAuth/权限拒绝、HTTP 403 和报表结构错误不会重试；
+- 仍失败时错误消息会注明本次同步已自动重试的次数。连续失败次数记录在 `lastError.consecutiveFailures`，每失败一次递增，成功同步后随 `lastError` 清空；
+- 连续失败达到 2 次时，`/google-play` 显示红色“Google Play 连续同步失败”告警，其他视图的同步警告会附带“连续失败 N 次”，函数日志会输出 `[alert]` 记录；
+- 当前告警出口是页面和服务端日志；如果要发到钉钉、飞书或短信，需要额外接入监控通知。
+
 ## 结构
 
 ```text

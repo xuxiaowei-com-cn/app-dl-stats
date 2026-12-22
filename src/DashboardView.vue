@@ -202,7 +202,10 @@ const syncIssues = computed(() => {
 })
 const issueText = computed(() => {
   return syncIssues.value
-    .map((listing) => `${listing.label}：${listing.lastError?.message ?? '同步失败'}`)
+    .map((listing) => {
+      const failures = listing.lastError?.consecutiveFailures ?? 0
+      return `${listing.label}：${listing.lastError?.message ?? '同步失败'}${failures > 1 ? `（连续失败 ${failures} 次）` : ''}`
+    })
     .join('；')
 })
 

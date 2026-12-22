@@ -172,6 +172,12 @@ const recentIssues = computed(() => {
       (listing.lastSuccessAt === null || listing.lastError.at > listing.lastSuccessAt),
   )
 })
+const recentIssueText = computed(() => recentIssues.value
+  .map((listing) => {
+    const failures = listing.lastError?.consecutiveFailures ?? 0
+    return `${listing.label}：${listing.lastError?.message ?? '同步失败'}${failures > 1 ? `（连续失败 ${failures} 次）` : ''}`
+  })
+  .join('；'))
 const activeDays = computed(() => activeWindow.value?.days ?? 0)
 const windowNote = computed(() => {
   const ranges = new Set(activeSnapshots.value.map((item) => `${item.snapshot.from}|${item.snapshot.to}`))
@@ -291,7 +297,7 @@ defineExpose({ refresh: loadModels })
       </div>
       <div v-if="recentIssues.length > 0" class="alert-banner warning model-alert" role="status">
         <strong>机型 / 设备数据最近一次同步未成功</strong>
-        <span>{{ recentIssues.map((item) => `${item.label}：${item.lastError?.message ?? '同步失败'}`).join('；') }}。这里显示最近一次成功保存的快照。</span>
+        <span>{{ recentIssueText }}。这里显示最近一次成功保存的快照。</span>
       </div>
 
       <section v-if="supportedSelected.length === 0" class="panel model-empty">

@@ -50,6 +50,8 @@ export interface SyncErrorRecord {
   at: string
   code: string
   message: string
+  /** 当前连续失败次数；成功同步后会清空 lastError。目前 Google Play 会记录。 */
+  consecutiveFailures?: number
 }
 
 /**
