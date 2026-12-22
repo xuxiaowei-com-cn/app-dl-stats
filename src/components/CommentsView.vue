@@ -11,6 +11,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   loading: [value: boolean]
   sync: [value: string | null]
+  syncTimes: [value: Record<string, string | null>]
 }>()
 
 interface CommentRow extends HuaweiComment {
@@ -96,6 +97,9 @@ async function loadComments(): Promise<void> {
       .filter((value): value is string => value !== null)
       .sort()
     emit('sync', syncTimes.at(-1) ?? null)
+    emit('syncTimes', Object.fromEntries(
+      data.value.listings.map((listing) => [listing.id, listing.lastSuccessAt]),
+    ))
   } catch (error) {
     if (sequence !== requestSequence) return
     errorMessage.value = errorMessageFrom(error)
@@ -214,6 +218,7 @@ watch(() => props.appId, () => {
   visibleCount.value = PAGE_SIZE
   errorMessage.value = ''
   emit('sync', null)
+  emit('syncTimes', {})
   void loadComments()
 }, { immediate: true })
 

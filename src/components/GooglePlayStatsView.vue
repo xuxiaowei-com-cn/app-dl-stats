@@ -19,6 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   loading: [value: boolean]
   sync: [value: string | null]
+  syncTimes: [value: Record<string, string | null>]
 }>()
 
 interface ReviewRow extends GooglePlayReview {
@@ -111,6 +112,9 @@ async function loadGooglePlay(): Promise<void> {
       .filter((value): value is string => value !== null)
       .sort()
     emit('sync', syncTimes.at(-1) ?? null)
+    emit('syncTimes', Object.fromEntries(
+      data.value.listings.map((listing) => [listing.id, listing.lastSuccessAt]),
+    ))
   } catch (error) {
     if (sequence !== requestSequence) return
     errorMessage.value = error instanceof Error ? error.message : '请求失败，请稍后重试'
@@ -292,6 +296,7 @@ watch(() => props.appId, () => {
   deviceExpanded.value = false
   errorMessage.value = ''
   emit('sync', null)
+  emit('syncTimes', {})
   void loadGooglePlay()
 }, { immediate: true })
 

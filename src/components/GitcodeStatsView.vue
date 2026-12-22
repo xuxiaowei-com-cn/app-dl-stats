@@ -20,6 +20,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   loading: [value: boolean]
   sync: [value: string | null]
+  syncTimes: [value: Record<string, string | null>]
 }>()
 
 const data = ref<GitcodeResponse | null>(null)
@@ -135,6 +136,9 @@ async function loadGitcode(): Promise<void> {
     if (current !== requestSequence) return
     data.value = body as GitcodeResponse
     emit('sync', lastSuccessAt.value)
+    emit('syncTimes', Object.fromEntries(
+      data.value.listings.map((listing) => [listing.id, listing.lastSuccessAt]),
+    ))
   } catch (error) {
     if (current !== requestSequence) return
     errorMessage.value = error instanceof Error ? error.message : '读取 GitCode 仓库数据失败'
@@ -148,6 +152,7 @@ async function loadGitcode(): Promise<void> {
 
 watch(() => props.appId, () => {
   data.value = null
+  emit('syncTimes', {})
   void loadGitcode()
 }, { immediate: true })
 watch([selectedListings, lastSuccessAt], () => { emit('sync', lastSuccessAt.value) })

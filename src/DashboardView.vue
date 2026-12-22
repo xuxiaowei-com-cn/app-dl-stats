@@ -41,15 +41,20 @@ const modelsLoading = ref(false)
 const commentsView = ref<InstanceType<typeof CommentsView> | null>(null)
 const commentsLoading = ref(false)
 const commentsLastSuccessAt = ref<string | null>(null)
+const commentsSyncTimes = ref<Record<string, string | null>>({})
 const googlePlayView = ref<InstanceType<typeof GooglePlayStatsView> | null>(null)
 const googlePlayLoading = ref(false)
 const googlePlayLastSuccessAt = ref<string | null>(null)
+const googlePlaySyncTimes = ref<Record<string, string | null>>({})
 const githubView = ref<InstanceType<typeof GithubStatsView> | null>(null)
 const githubLoading = ref(false)
 const githubLastSuccessAt = ref<string | null>(null)
+const githubSyncTimes = ref<Record<string, string | null>>({})
 const gitcodeView = ref<InstanceType<typeof GitcodeStatsView> | null>(null)
 const gitcodeLoading = ref(false)
 const gitcodeLastSuccessAt = ref<string | null>(null)
+const gitcodeSyncTimes = ref<Record<string, string | null>>({})
+const modelSyncTimes = ref<Record<string, string | null>>({})
 const anchorTo = ref('')
 const draftFrom = ref('')
 const draftTo = ref('')
@@ -193,6 +198,27 @@ const headerLastSuccessAt = computed(() => {
   if (dimension.value === 'googleplay') return googlePlayLastSuccessAt.value
   return lastSuccessAt.value
 })
+const viewListingSyncTimes = computed<Record<string, string | null>>(() => {
+  if (dimension.value === 'model') return modelSyncTimes.value
+  if (dimension.value === 'comments') return commentsSyncTimes.value
+  if (dimension.value === 'googleplay') return googlePlaySyncTimes.value
+  if (dimension.value === 'github') return githubSyncTimes.value
+  if (dimension.value === 'gitcode') return gitcodeSyncTimes.value
+  return {}
+})
+function listingSyncAt(listing: PublicListing): string | null | undefined {
+  if (dimension.value === 'date') {
+    return stats.value?.listings.find((item) => item.id === listing.id)?.lastSuccessAt
+  }
+  const times = viewListingSyncTimes.value
+  return Object.prototype.hasOwnProperty.call(times, listing.id) ? (times[listing.id] ?? null) : undefined
+}
+function listingSyncTip(listing: PublicListing): string {
+  const at = listingSyncAt(listing)
+  if (at === undefined) return '最近成功同步时间尚未读取'
+  if (at === null) return '尚未成功同步'
+  return `最近成功同步：${formatSyncDate(at)}（北京时间）`
+}
 const syncIssues = computed(() => {
   return (stats.value?.listings ?? []).filter(
     (listing) =>
@@ -809,6 +835,8 @@ onMounted(() => { void initialize() })
                   class="listing-pill"
                   :class="{ active: selectedListingIds.includes(listing.id) }"
                   :aria-pressed="selectedListingIds.includes(listing.id)"
+                  :aria-label="`${listing.label}，${listingSyncTip(listing)}`"
+                  :data-sync-tip="listingSyncTip(listing)"
                   @click="toggleListing(listing.id)"
                 >
                   <i class="pill-dot" :class="providerDotClass(listing.provider)" />
@@ -1052,6 +1080,7 @@ onMounted(() => { void initialize() })
           :period="modelPeriod"
           @loading="modelsLoading = $event"
           @period="handleModelPeriod"
+          @sync-times="modelSyncTimes = $event"
         />
         <CommentsView
           v-else-if="dimension === 'comments'"
@@ -1061,6 +1090,7 @@ onMounted(() => { void initialize() })
           :range="stats.range"
           @loading="commentsLoading = $event"
           @sync="commentsLastSuccessAt = $event"
+          @sync-times="commentsSyncTimes = $event"
         />
         <GooglePlayStatsView
           v-else-if="dimension === 'googleplay'"
@@ -1070,6 +1100,7 @@ onMounted(() => { void initialize() })
           :range="stats.range"
           @loading="googlePlayLoading = $event"
           @sync="googlePlayLastSuccessAt = $event"
+          @sync-times="googlePlaySyncTimes = $event"
         />
         <GithubStatsView
           v-else-if="dimension === 'github'"
@@ -1078,6 +1109,7 @@ onMounted(() => { void initialize() })
           :selected-listing-ids="selectedListingIds"
           @loading="githubLoading = $event"
           @sync="githubLastSuccessAt = $event"
+          @sync-times="githubSyncTimes = $event"
         />
         <GitcodeStatsView
           v-else
@@ -1086,6 +1118,7 @@ onMounted(() => { void initialize() })
           :selected-listing-ids="selectedListingIds"
           @loading="gitcodeLoading = $event"
           @sync="gitcodeLastSuccessAt = $event"
+          @sync-times="gitcodeSyncTimes = $event"
         />
       </template>
     </main>

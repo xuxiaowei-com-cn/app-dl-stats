@@ -13,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   loading: [value: boolean]
   period: [value: PeriodKey]
+  syncTimes: [value: Record<string, string | null>]
 }>()
 
 interface WindowOption {
@@ -234,6 +235,9 @@ async function loadModels(): Promise<void> {
     }
     if (current !== sequence) return
     data.value = body as ModelsResponse
+    emit('syncTimes', Object.fromEntries(
+      data.value.listings.map((listing) => [listing.id, listing.lastSuccessAt]),
+    ))
   } catch (error) {
     if (current !== sequence) return
     errorMessage.value = errorMessageFrom(error)
@@ -245,7 +249,10 @@ async function loadModels(): Promise<void> {
   }
 }
 
-watch(() => props.appId, () => { void loadModels() }, { immediate: true })
+watch(() => props.appId, () => {
+  emit('syncTimes', {})
+  void loadModels()
+}, { immediate: true })
 
 function selectWindow(key: string): void {
   if (isPeriodKey(key)) emit('period', key)

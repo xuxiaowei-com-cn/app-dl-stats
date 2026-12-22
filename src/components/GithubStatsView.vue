@@ -32,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   loading: [value: boolean]
   sync: [value: string | null]
+  syncTimes: [value: Record<string, string | null>]
 }>()
 
 const data = ref<GithubResponse | null>(null)
@@ -219,6 +220,9 @@ async function loadGithub(): Promise<void> {
     if (current !== requestSequence) return
     data.value = body as GithubResponse
     emit('sync', lastSuccessAt.value)
+    emit('syncTimes', Object.fromEntries(
+      data.value.listings.map((listing) => [listing.id, listing.lastSuccessAt]),
+    ))
   } catch (error) {
     if (current !== requestSequence) return
     errorMessage.value = error instanceof Error ? error.message : '读取 GitHub 产物数据失败'
@@ -234,6 +238,7 @@ watch(() => props.appId, () => {
   data.value = null
   assetPlatform.value = 'all'
   assetSearch.value = ''
+  emit('syncTimes', {})
   void loadGithub()
 }, { immediate: true })
 watch(totalDownloads, () => { emit('sync', lastSuccessAt.value) })
