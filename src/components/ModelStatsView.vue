@@ -23,6 +23,8 @@ interface ActiveSnapshot {
   snapshot: PublicDeviceSnapshot
 }
 
+const WINDOW_ORDER = ['7d', '30d', '90d', '365d', 'all']
+
 const data = ref<ModelsResponse | null>(null)
 const loading = ref(false)
 const errorMessage = ref('')
@@ -51,7 +53,11 @@ const windows = computed<WindowOption[]>(() => {
       to: snapshot.to,
       days: inclusiveDays(snapshot.from, snapshot.to),
     }))
-    .sort((left, right) => left.days - right.days || left.key.localeCompare(right.key))
+    .sort((left, right) => {
+      const leftOrder = WINDOW_ORDER.indexOf(left.key)
+      const rightOrder = WINDOW_ORDER.indexOf(right.key)
+      return (leftOrder === -1 ? 99 : leftOrder) - (rightOrder === -1 ? 99 : rightOrder)
+    })
 })
 
 const activeSnapshots = computed<ActiveSnapshot[]>(() => {
