@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.ds_store
+.DS_Store
+.idea/
+.env
+.env.*
+!.env.example
+kv.json
+*.log
+coverage/
+.local/
+.esa-cli/
+.dev/

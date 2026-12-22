@@ -1,0 +1,445 @@
+import { Buffer } from 'node:buffer'
+import type {
+  ApiErrorBody,
+  AppConfig,
+  AppsConfig,
+  MetaResponse,
+  StatsResponse,
+} from '../shared/types'
+import { buildSyncHeaders, verifySyncRequest } from './auth'
+import {
+  APPS_CONFIG,
+  buildMetaResponse,
+  credentialEnvName,
+  findApp,
+  findListing,
+  toPublicApp,
+} from './config'
+import { addDays, inclusiveDays, normalizeYmd } from '../shared/dates'
+import { AppError, errorBody } from '../shared/errors'
+import { parseHuaweiServiceAccount, type HuaweiServiceAccount } from './jwt'
+import { createEdgeKvStore, type KVStore } from './kv'
+import {
+  listingStatsFromSnapshot,
+  readSnapshot,
+  resolveQueryRange,
+} from './store'
+import {
+  buildModelsResponse,
+  standardDeviceWindows,
+  syncDeviceWindow,
+  type DeviceWindowInput,
+} from './device-store'
+import { defaultIncrementalWindow } from './huawei'
+import { syncListing } from './sync'
+
+export interface EdgeContext {
+  waitUntil?: (promise: Promise<unknown>) => void
+}
+
+export interface EdgeDependencies {
+  env: Record<string, string | undefined>
+  context?: EdgeContext
+  config?: AppsConfig
+  kv?: KVStore
+  fetchImpl?: typeof fetch
+  now?: () => Date
+}
+
+const MAX_INTERNAL_BODY_BYTES = 16_384
+
+function jsonResponse(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    },
+  })
+}
+
+function errorResponse(error: unknown): Response {
+  const body = errorBody(error)
+  const payload: ApiErrorBody = {
+    error: { code: body.code, message: body.message },
+  }
+  return jsonResponse(payload, body.status)
+}
+
+function getKv(deps: EdgeDependencies): KVStore {
+  if (deps.kv !== undefined) return deps.kv
+  const namespace = deps.env.KV_NAMESPACE ?? 'app-dl-stats'
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(namespace)) {
+    throw new Error('KV_NAMESPACE 无效')
+  }
+  return createEdgeKvStore(namespace)
+}
+
+function resolveHuaweiCredential(
+  env: Record<string, string | undefined>,
+  credentialRef: string,
+): HuaweiServiceAccount {
+  const envName = credentialEnvName(credentialRef)
+  const raw = env[envName]
+  if (raw === undefined || raw === '') {
+    throw new AppError('credential_not_configured', `华为服务账号凭证未配置：${envName}`, 503)
+  }
+  try {
+    return parseHuaweiServiceAccount(raw)
+  } catch (error) {
+    throw new AppError(
+      'credential_invalid',
+      `华为服务账号凭证不可用：${error instanceof Error ? error.message : '格式无效'}`,
+      503,
+    )
+  }
+}
+
+async function handleMeta(config: AppsConfig): Promise<Response> {
+  const meta: MetaResponse = buildMetaResponse(config)
+  return jsonResponse(meta)
+}
+
+async function handleStats(
+  url: URL,
+  deps: EdgeDependencies,
+  config: AppsConfig,
+): Promise<Response> {
+  const appId = url.searchParams.get('app') ?? config.apps[0]?.id
+  if (appId === null || appId === undefined) {
+    throw new AppError('app_not_found', '没有可用的 APP 配置', 404)
+  }
+  const app: AppConfig | undefined = findApp(appId, config)
+  if (app === undefined) throw new AppError('app_not_found', '没有找到该 APP', 404)
+  const kv = getKv(deps)
+  const snapshots = await Promise.all(app.listings.map((listing) => readSnapshot(kv, listing)))
+  const now = deps.now?.() ?? new Date()
+  const range = resolveQueryRange(
+    app.listings,
+    snapshots,
+    url.searchParams.get('from'),
+    url.searchParams.get('to'),
+    now,
+  )
+  const listings = app.listings.map((listing, index) =>
+    listingStatsFromSnapshot(listing, snapshots[index] as (typeof snapshots)[number], range),
+  )
+  let earliest: string | null = null
+  let latest: string | null = null
+  for (const listing of listings) {
+    if (listing.availableFrom !== null && (earliest === null || listing.availableFrom < earliest)) {
+      earliest = listing.availableFrom
+    }
+    if (listing.availableTo !== null && (latest === null || listing.availableTo > latest)) {
+      latest = listing.availableTo
+    }
+  }
+  const body: StatsResponse = {
+    schemaVersion: 1,
+    generatedAt: now.toISOString(),
+    app: toPublicApp(app),
+    range: { ...range, timezone: 'UTC' },
+    rangeDays: inclusiveDays(range.from, range.to),
+    availability: { earliest, latest },
+    listings,
+  }
+  return jsonResponse(body)
+}
+
+async function handleModels(
+  url: URL,
+  deps: EdgeDependencies,
+  config: AppsConfig,
+): Promise<Response> {
+  const appId = url.searchParams.get('app') ?? config.apps[0]?.id
+  if (appId === null || appId === undefined) {
+    throw new AppError('app_not_found', '没有可用的 APP 配置', 404)
+  }
+  const response = await buildModelsResponse(
+    config,
+    appId,
+    getKv(deps),
+    deps.now?.() ?? new Date(),
+  )
+  return jsonResponse(response)
+}
+
+interface SyncRequest {
+  appId?: string
+  listingId?: string
+  from?: string
+  to?: string
+  dimension?: 'date' | 'model'
+  window?: string
+}
+
+const MODEL_WINDOW_KEYS = new Set(['7d', '30d', '90d', '365d', 'all'])
+
+function parseSyncRequest(raw: string, config: AppsConfig): {
+  targets: ReturnType<typeof listTargets>
+  dimension: 'date' | 'model'
+  from?: string
+  to?: string
+  window?: string
+} {
+  let value: unknown
+  try {
+    value = raw === '' ? {} : JSON.parse(raw)
+  } catch {
+    throw new AppError('invalid_body', '请求体必须是合法 JSON', 400)
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new AppError('invalid_body', '请求体必须是 JSON 对象', 400)
+  }
+  const input = value as Record<string, unknown>
+  for (const key of ['appId', 'listingId', 'dimension', 'window'] as const) {
+    if (input[key] !== undefined && typeof input[key] !== 'string') {
+      throw new AppError('invalid_body', `${key} 必须是字符串`, 400)
+    }
+  }
+  const appId = input.appId as string | undefined
+  const listingId = input.listingId as string | undefined
+  if (appId !== undefined && findApp(appId, config) === undefined) {
+    throw new AppError('app_not_found', '没有找到该 APP', 404)
+  }
+  if (listingId !== undefined && findListing(listingId, config) === undefined) {
+    throw new AppError('listing_not_found', '没有找到该渠道', 404)
+  }
+  const targets = listTargets(config, { ...(appId === undefined ? {} : { appId }), ...(listingId === undefined ? {} : { listingId }) })
+  if (targets.length === 0) throw new AppError('nothing_to_sync', '没有匹配的渠道', 400)
+
+  const dimension = input.dimension === 'model' ? 'model' : 'date'
+  if (input.dimension !== undefined && input.dimension !== 'date' && input.dimension !== 'model') {
+    throw new AppError('invalid_dimension', 'dimension 只支持 date 或 model', 400)
+  }
+  if (dimension === 'model') {
+    if (input.from !== undefined || input.to !== undefined) {
+      throw new AppError('invalid_body', '机型快照使用固定窗口，不能同时传 from/to', 400)
+    }
+    const window = input.window ?? '30d'
+    if (typeof window !== 'string' || !MODEL_WINDOW_KEYS.has(window)) {
+      throw new AppError('invalid_window', 'window 只支持 7d、30d、90d、365d 或 all', 400)
+    }
+    return { targets, dimension, window }
+  }
+  if (input.window !== undefined) {
+    throw new AppError('invalid_body', '按日同步不能传 window，请改用 from/to', 400)
+  }
+
+  let from: string | undefined
+  let to: string | undefined
+  const hasFrom = input.from !== undefined
+  const hasTo = input.to !== undefined
+  if (hasFrom !== hasTo) throw new AppError('invalid_range', 'from 和 to 必须同时提供', 400)
+  if (hasFrom) {
+    if (typeof input.from !== 'string' || typeof input.to !== 'string') {
+      throw new AppError('invalid_body', 'from/to 必须是字符串', 400)
+    }
+    const normalizedFrom = normalizeYmd(input.from)
+    const normalizedTo = normalizeYmd(input.to)
+    if (normalizedFrom === null || normalizedTo === null) {
+      throw new AppError('invalid_date', 'from/to 不是有效日期', 400)
+    }
+    if (normalizedFrom > normalizedTo) {
+      throw new AppError('invalid_range', '开始日期不能晚于结束日期', 400)
+    }
+    if (inclusiveDays(normalizedFrom, normalizedTo) > 180) {
+      throw new AppError('range_too_large', '单次同步最多 180 天，请拆分日期范围', 400)
+    }
+    from = normalizedFrom
+    to = normalizedTo
+  }
+  return {
+    targets,
+    dimension: 'date',
+    ...(from === undefined ? {} : { from }),
+    ...(to === undefined ? {} : { to }),
+  }
+}
+
+function listTargets(
+  config: AppsConfig,
+  filter: { appId?: string; listingId?: string },
+): Array<{ app: AppConfig; listing: AppConfig['listings'][number] }> {
+  const targets: Array<{ app: AppConfig; listing: AppConfig['listings'][number] }> = []
+  for (const app of config.apps) {
+    if (filter.appId !== undefined && app.id !== filter.appId) continue
+    for (const listing of app.listings) {
+      if (filter.listingId !== undefined && listing.id !== filter.listingId) continue
+      targets.push({ app, listing })
+    }
+  }
+  return targets
+}
+
+async function handleSync(
+  request: Request,
+  deps: EdgeDependencies,
+  config: AppsConfig,
+): Promise<Response> {
+  const secret = deps.env.SYNC_HMAC_SECRET ?? ''
+  const rawBody = await request.text()
+  if (Buffer.byteLength(rawBody, 'utf8') > MAX_INTERNAL_BODY_BYTES) {
+    throw new AppError('body_too_large', '请求体过大', 413)
+  }
+  verifySyncRequest(
+    secret,
+    {
+      timestamp: request.headers.get('x-sync-timestamp') ?? '',
+      nonce: request.headers.get('x-sync-nonce') ?? '',
+      body: rawBody,
+      signature: request.headers.get('x-sync-signature') ?? '',
+    },
+    Math.floor((deps.now?.() ?? new Date()).getTime() / 1000),
+  )
+  const now = deps.now?.() ?? new Date()
+  const parsed = parseSyncRequest(rawBody, config)
+  const kv = getKv(deps)
+
+  const runDateJobs = async () => {
+    const results: Array<Record<string, unknown>> = []
+    for (const { listing } of parsed.targets) {
+      try {
+        const result = await syncListing({
+          listing,
+          kv,
+          now,
+          from: parsed.from ?? null,
+          to: parsed.to ?? null,
+          fetchImpl: deps.fetchImpl,
+          resolveCredential: (item) => resolveHuaweiCredential(deps.env, item.credential),
+        })
+        results.push({ ok: true, ...result })
+      } catch (error) {
+        const body = errorBody(error)
+        results.push({ ok: false, listingId: listing.id, code: body.code, message: body.message })
+      }
+    }
+    return results
+  }
+
+  if (parsed.dimension === 'model') {
+    const supportedTargets = parsed.targets.filter(
+      ({ listing }) => listing.provider === 'huawei-harmony',
+    )
+    if (supportedTargets.length === 0) {
+      throw new AppError(
+        'unsupported_dimension',
+        '机型维度目前只支持华为鸿蒙渠道；华为安卓下载报表没有 groupBy=deviceName',
+        400,
+      )
+    }
+    const plans: Array<{
+      appId: string
+      listingId: string
+      listing: AppConfig['listings'][number]
+      window: DeviceWindowInput
+    }> = []
+    for (const { app, listing } of supportedTargets) {
+      const snapshot = await readSnapshot(kv, listing)
+      const windows = standardDeviceWindows(snapshot, listing.statsFrom)
+      if (windows === null) {
+        throw new AppError(
+          'no_daily_data',
+          `${listing.label} 还没有按日数据，无法确定机型快照区间；请先同步日期数据`,
+          409,
+        )
+      }
+      const window = windows.find((item) => item.key === parsed.window)
+      if (window === undefined) throw new AppError('invalid_window', '没有这个机型快照窗口', 400)
+      plans.push({ appId: app.id, listingId: listing.id, listing, window })
+    }
+    const jobs = plans.map((plan) => ({
+      appId: plan.appId,
+      listingId: plan.listingId,
+      dimension: 'model',
+      window: plan.window.key,
+      from: plan.window.from,
+      to: plan.window.to,
+    }))
+    const runModelJobs = async () => {
+      const results: Array<Record<string, unknown>> = []
+      for (const plan of plans) {
+        try {
+          const snapshot = await syncDeviceWindow({
+            listing: plan.listing,
+            kv,
+            key: plan.window.key,
+            label: plan.window.label,
+            from: plan.window.from,
+            to: plan.window.to,
+            now,
+            fetchImpl: deps.fetchImpl,
+            resolveCredential: (item) => resolveHuaweiCredential(deps.env, item.credential),
+          })
+          results.push({
+            ok: true, listingId: plan.listingId, dimension: 'model',
+            window: plan.window.key, from: plan.window.from, to: plan.window.to,
+            devices: snapshot.rows.length,
+          })
+        } catch (error) {
+          const body = errorBody(error)
+          results.push({
+            ok: false, listingId: plan.listingId, dimension: 'model',
+            window: plan.window.key, code: body.code, message: body.message,
+          })
+        }
+      }
+      return results
+    }
+    if (deps.context?.waitUntil !== undefined) {
+      deps.context.waitUntil(runModelJobs())
+      return jsonResponse({ accepted: true, startedAt: now.toISOString(), jobs }, 202)
+    }
+    return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runModelJobs() })
+  }
+
+  const range = parsed.from !== undefined
+    ? { from: parsed.from, to: parsed.to as string }
+    : defaultIncrementalWindow(now)
+  const jobs = parsed.targets.map(({ app, listing }) => ({
+    appId: app.id,
+    listingId: listing.id,
+    dimension: 'date',
+    from: range.from,
+    to: range.to,
+  }))
+
+  if (deps.context?.waitUntil !== undefined) {
+    deps.context.waitUntil(runDateJobs())
+    return jsonResponse({ accepted: true, startedAt: now.toISOString(), jobs }, 202)
+  }
+  return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runDateJobs() })
+}
+
+export async function handleRequest(
+  request: Request,
+  deps: EdgeDependencies,
+): Promise<Response> {
+  try {
+    const url = new URL(request.url)
+    const config = deps.config ?? APPS_CONFIG
+    if (request.method === 'GET' && url.pathname === '/api/meta') return await handleMeta(config)
+    if (request.method === 'GET' && url.pathname === '/api/stats') {
+      return await handleStats(url, deps, config)
+    }
+    if (request.method === 'GET' && url.pathname === '/api/models') {
+      return await handleModels(url, deps, config)
+    }
+    if (request.method === 'GET' && url.pathname === '/api/health') {
+      return jsonResponse({ ok: true, time: (deps.now?.() ?? new Date()).toISOString() })
+    }
+    if (request.method === 'POST' && url.pathname === '/internal/sync') {
+      return await handleSync(request, deps, config)
+    }
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/internal/')) {
+      throw new AppError('not_found', '接口不存在', 404)
+    }
+    return jsonResponse({ error: { code: 'not_found', message: '未找到请求的资源' } }, 404)
+  } catch (error) {
+    return errorResponse(error)
+  }
+}
+
+export { buildSyncHeaders }

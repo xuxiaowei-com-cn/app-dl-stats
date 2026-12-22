@@ -1,0 +1,31 @@
+{
+  "apps": [
+    {
+      "id": "forum-dock",
+      "name": "论坛坞",
+      "englishName": "ForumDock",
+      "description": "专注论坛阅读的原生客户端",
+      "website": "https://xuxiaowei.io",
+      "listings": [
+        {
+          "id": "forum-dock-huawei-android",
+          "provider": "huawei-android",
+          "label": "华为安卓",
+          "appId": "119327635",
+          "credential": "huawei-main",
+          "statsFrom": "2024-08-30",
+          "storeUrl": "https://appgallery.huawei.com/app/C119327635"
+        },
+        {
+          "id": "forum-dock-huawei-harmony",
+          "provider": "huawei-harmony",
+          "label": "华为鸿蒙",
+          "appId": "6917618784030791853",
+          "credential": "huawei-main",
+          "statsFrom": "2024-08-30",
+          "storeUrl": "https://appgallery.huawei.com/app/detail?id=io.xuxiaowei.www"
+        }
+      ]
+    }
+  ]
+}

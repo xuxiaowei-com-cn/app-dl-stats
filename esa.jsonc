@@ -1,0 +1,15 @@
+{
+  "name": "app-dl-stats",
+  "description": "华为应用市场下载统计看板（Pages + Edge Function + Edge KV）",
+  "entry": "./edge/index.ts",
+  "edgeFunctionFirst": ["/api/*", "/internal/*"],
+  "assets": {
+    "directory": "./dist",
+    "notFoundStrategy": "singlePageApplication"
+  },
+  "buildCommand": "pnpm build",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "dev": {
+    "port": 18080
+  }
+}

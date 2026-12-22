@@ -1,0 +1,731 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import DownloadChart from './components/DownloadChart.vue'
+import ModelStatsView from './components/ModelStatsView.vue'
+import type { ApiErrorBody, ListingStats, MetaResponse, StatsResponse } from '../shared/types'
+import { inclusiveDays, normalizeYmd } from '../shared/dates'
+import {
+  aggregateChart,
+  autoGranularity,
+  buildDailyPoints,
+  computeTotals,
+  shiftDays,
+} from './lib/stats'
+
+type Preset = '7' | '30' | '90' | '365' | 'all' | 'custom'
+type GranularityMode = 'auto' | 'day' | 'month'
+
+const meta = ref<MetaResponse | null>(null)
+const stats = ref<StatsResponse | null>(null)
+const selectedAppId = ref('')
+const selectedListingIds = ref<string[]>([])
+const preset = ref<Preset>('30')
+const granularityMode = ref<GranularityMode>('auto')
+const dimension = ref<'date' | 'model'>('date')
+const modelView = ref<InstanceType<typeof ModelStatsView> | null>(null)
+const modelsLoading = ref(false)
+const anchorTo = ref('')
+const draftFrom = ref('')
+const draftTo = ref('')
+const rangeError = ref('')
+const initialError = ref('')
+const loadError = ref('')
+const loading = ref(true)
+
+let requestSequence = 0
+
+const presets: Array<{ value: Exclude<Preset, 'custom'>; label: string }> = [
+  { value: '7', label: '7 天' },
+  { value: '30', label: '30 天' },
+  { value: '90', label: '90 天' },
+  { value: '365', label: '365 天' },
+  { value: 'all', label: '全部' },
+]
+
+const currentApp = computed(() => meta.value?.apps.find((app) => app.id === selectedAppId.value) ?? null)
+const activeListings = computed<ListingStats[]>(() => {
+  if (stats.value === null) return []
+  const ids = new Set(selectedListingIds.value)
+  return stats.value.listings.filter((listing) => ids.has(listing.id))
+})
+const dailyPoints = computed(() => {
+  if (stats.value === null) return []
+  return buildDailyPoints(activeListings.value, stats.value.range.from, stats.value.range.to)
+})
+const chartGranularity = computed<'day' | 'month'>(() => {
+  if (granularityMode.value !== 'auto') return granularityMode.value
+  return autoGranularity(stats.value?.rangeDays ?? 0)
+})
+const chartPoints = computed(() => aggregateChart(dailyPoints.value, chartGranularity.value))
+const totals = computed(() => {
+  if (stats.value === null) return { newDownloads: 0, updateDownloads: 0, totalDownloads: 0, daysWithData: 0 }
+  return computeTotals(activeListings.value, stats.value.range.from, stats.value.range.to)
+})
+const hasAnySelectedData = computed(() => totals.value.daysWithData > 0)
+const newShare = computed<number | null>(() => {
+  if (totals.value.totalDownloads <= 0) return null
+  return Math.round((totals.value.newDownloads / totals.value.totalDownloads) * 100)
+})
+const newShareStyle = computed(() => ({
+  background: `conic-gradient(var(--gold) 0% ${newShare.value ?? 0}%, rgba(255, 255, 255, 0.17) ${newShare.value ?? 0}% 100%)`,
+}))
+const rangeLabel = computed(() => {
+  if (stats.value === null) return ''
+  const { from, to } = stats.value.range
+  return from === to ? formatDateDot(from) : `${formatDateDot(from)} — ${formatDateDot(to)}`
+})
+const latestAvailable = computed(() => stats.value?.availability.latest ?? null)
+const earliestAllowed = computed(() => {
+  const starts = (stats.value?.listings ?? []).map((listing) => listing.statsFrom).sort()
+  return starts[0] ?? null
+})
+const allRangeTotal = computed(() => {
+  if (stats.value === null) return 0
+  return stats.value.listings.reduce((sum, listing) => sum + listing.totals.totalDownloads, 0)
+})
+
+const allSyncValues = computed(() => {
+  const values = stats.value?.listings.map((listing) => listing.lastSuccessAt) ?? []
+  return values.filter((value): value is string => value !== null).sort()
+})
+const lastSuccessAt = computed(() => allSyncValues.value.at(-1) ?? null)
+const syncIssues = computed(() => {
+  return (stats.value?.listings ?? []).filter(
+    (listing) =>
+      listing.lastError !== null &&
+      (listing.lastSuccessAt === null || (listing.lastError.at ?? '') > listing.lastSuccessAt),
+  )
+})
+const issueText = computed(() => {
+  return syncIssues.value
+    .map((listing) => `${listing.label}：${listing.lastError?.message ?? '同步失败'}`)
+    .join('；')
+})
+
+const tableRows = computed(() => {
+  if (stats.value === null) return []
+  const listings = activeListings.value
+  const maps = listings.map((listing) => new Map(listing.days.map((day) => [day.date, day])))
+  return dailyPoints.value
+    .slice()
+    .reverse()
+    .map((point) => ({
+      ...point,
+      weekday: weekdayUtc(point.date),
+      perListing: listings.map((listing, index) => ({
+        id: listing.id,
+        label: listing.label,
+        day: maps[index]?.get(point.date) ?? null,
+        inScope: stats.value !== null && point.date >= listing.statsFrom,
+      })),
+    }))
+})
+
+const customRangeIsValid = computed(() => {
+  const from = normalizeYmd(draftFrom.value)
+  const to = normalizeYmd(draftTo.value)
+  return from !== null && to !== null && from <= to
+})
+
+const fatal = computed(() => meta.value === null && !loading.value)
+
+function formatDateDot(date: string): string {
+  return date.replaceAll('-', '.')
+}
+
+function numberFormat(value: number): string {
+  return new Intl.NumberFormat('zh-CN').format(value)
+}
+
+function displayNumber(value: number): string {
+  return hasAnySelectedData.value ? numberFormat(value) : '—'
+}
+
+function weekdayUtc(date: string): string {
+  const names = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  return names[new Date(`${date}T00:00:00Z`).getUTCDay()] ?? ''
+}
+
+function splitDateParts(iso: string): Record<string, string> {
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(iso))
+  return Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]))
+}
+
+function formatSyncDate(iso: string | null): string {
+  if (iso === null) return '尚未同步'
+  const p = splitDateParts(iso)
+  return `${p.year}.${p.month}.${p.day} ${p.hour}:${p.minute}`
+}
+
+function formatSyncShort(iso: string | null): string {
+  if (iso === null) return '尚未同步'
+  const p = splitDateParts(iso)
+  return `${p.month}.${p.day} ${p.hour}:${p.minute}`
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : '请求失败，请稍后重试'
+}
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const response = await fetch(url, { headers: { Accept: 'application/json' } })
+  let body: unknown = null
+  try {
+    body = await response.json()
+  } catch {
+    // 非 JSON 错误页由下面的统一提示处理。
+  }
+  if (!response.ok) {
+    const message = (body as ApiErrorBody | null)?.error?.message
+    throw new Error(message ?? `请求失败（HTTP ${response.status}）`)
+  }
+  return body as T
+}
+
+interface LoadStatsOptions {
+  appId: string
+  from?: string
+  to?: string
+  resetSelection?: boolean
+  preset?: Preset
+}
+
+async function loadStats(options: LoadStatsOptions): Promise<void> {
+  const sequence = ++requestSequence
+  loading.value = true
+  loadError.value = ''
+  const query = new URLSearchParams({ app: options.appId })
+  if (options.from !== undefined && options.to !== undefined) {
+    query.set('from', options.from)
+    query.set('to', options.to)
+  }
+  try {
+    const data = await fetchJson<StatsResponse>(`/api/stats?${query.toString()}`)
+    if (sequence !== requestSequence) return
+    stats.value = data
+    selectedAppId.value = data.app.id
+    const currentIds = new Set(data.app.listings.map((listing) => listing.id))
+    const validSelected = selectedListingIds.value.filter((id) => currentIds.has(id))
+    selectedListingIds.value = options.resetSelection === true || validSelected.length === 0
+      ? data.app.listings.map((listing) => listing.id)
+      : validSelected
+    anchorTo.value = data.availability.latest ?? data.range.to
+    draftFrom.value = data.range.from
+    draftTo.value = data.range.to
+    rangeError.value = ''
+    if (options.preset !== undefined) {
+      preset.value = options.preset
+    } else if (data.availability.earliest !== null && data.availability.latest !== null &&
+      data.range.from === data.availability.earliest && data.range.to === data.availability.latest) {
+      preset.value = 'all'
+    } else {
+      const inferred = presets.find((item) => {
+        if (item.value === 'all') return false
+        return shiftDays(data.range.to, -(Number(item.value) - 1)) === data.range.from
+      })
+      preset.value = inferred?.value ?? 'custom'
+    }
+  } catch (error) {
+    if (sequence !== requestSequence) return
+    loadError.value = errorMessage(error)
+  } finally {
+    if (sequence === requestSequence) loading.value = false
+  }
+}
+
+async function initialize(): Promise<void> {
+  loading.value = true
+  initialError.value = ''
+  try {
+    const data = await fetchJson<MetaResponse>('/api/meta')
+    meta.value = data
+    const url = new URL(window.location.href)
+    const wantedApp = url.searchParams.get('app')
+    const app = data.apps.find((item) => item.id === wantedApp) ?? data.apps[0]
+    selectedAppId.value = app?.id ?? ''
+    selectedListingIds.value = app?.listings.map((listing) => listing.id) ?? []
+    if (app === undefined) {
+      initialError.value = '没有可用的 APP 配置'
+      loading.value = false
+      return
+    }
+    const rawFrom = url.searchParams.get('from')
+    const rawTo = url.searchParams.get('to')
+    const from = normalizeYmd(rawFrom)
+    const to = normalizeYmd(rawTo)
+    await loadStats(from !== null && to !== null && from <= to
+      ? { appId: app.id, from, to, resetSelection: true }
+      : { appId: app.id, resetSelection: true, preset: '30' })
+  } catch (error) {
+    initialError.value = errorMessage(error)
+    loading.value = false
+  }
+}
+
+async function selectPreset(next: Exclude<Preset, 'custom'>): Promise<void> {
+  if (stats.value === null) return
+  const to = anchorTo.value
+  let from: string
+  if (next === 'all') {
+    if (stats.value.availability.earliest === null) return
+    from = stats.value.availability.earliest
+  } else {
+    from = shiftDays(to, -(Number(next) - 1))
+  }
+  preset.value = next
+  await loadStats({ appId: selectedAppId.value, from, to, preset: next })
+}
+
+async function applyCustomRange(): Promise<void> {
+  rangeError.value = ''
+  const from = normalizeYmd(draftFrom.value)
+  const to = normalizeYmd(draftTo.value)
+  if (from === null || to === null) {
+    rangeError.value = '请选择有效的开始日期和结束日期'
+    return
+  }
+  if (from > to) {
+    rangeError.value = '开始日期不能晚于结束日期'
+    return
+  }
+  preset.value = 'custom'
+  await loadStats({ appId: selectedAppId.value, from, to, preset: 'custom' })
+}
+
+async function refreshStats(): Promise<void> {
+  if (stats.value === null) return
+  await loadStats({
+    appId: selectedAppId.value,
+    from: stats.value.range.from,
+    to: stats.value.range.to,
+    preset: preset.value,
+  })
+}
+
+async function refreshCurrentView(): Promise<void> {
+  if (dimension.value === 'model') {
+    await modelView.value?.refresh()
+  } else {
+    await refreshStats()
+  }
+}
+
+async function handleAppChange(event: Event): Promise<void> {
+  const value = (event.target as HTMLSelectElement).value
+  if (value === selectedAppId.value) return
+  selectedAppId.value = value
+  selectedListingIds.value = []
+  stats.value = null
+  preset.value = '30'
+  granularityMode.value = 'auto'
+  dimension.value = 'date'
+  modelsLoading.value = false
+  await loadStats({ appId: value, resetSelection: true, preset: '30' })
+}
+
+function toggleListing(id: string): void {
+  const next = new Set(selectedListingIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedListingIds.value = [...next]
+}
+
+function selectAllListings(): void {
+  if (stats.value !== null) selectedListingIds.value = stats.value.listings.map((listing) => listing.id)
+}
+
+function sourceShare(listing: ListingStats): number {
+  if (allRangeTotal.value <= 0) return 0
+  return Math.round((listing.totals.totalDownloads / allRangeTotal.value) * 100)
+}
+
+function listingRangeDays(listing: ListingStats): number {
+  if (stats.value === null) return 0
+  const start = listing.statsFrom > stats.value.range.from ? listing.statsFrom : stats.value.range.from
+  if (start > stats.value.range.to) return 0
+  return inclusiveDays(start, stats.value.range.to)
+}
+
+function listingHasStarted(listing: ListingStats): boolean {
+  return stats.value === null ? true : stats.value.range.to >= listing.statsFrom
+}
+
+function providerSubtitle(listing: ListingStats): string {
+  return listing.provider === 'huawei-harmony' ? 'AppGallery · HarmonyOS 5+' : 'AppGallery · Android'
+}
+
+onMounted(() => { void initialize() })
+</script>
+
+<template>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="下载簿首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 3.5v12.8m0 0 4.7-4.7M12 16.3l-4.7-4.7M5 20.5h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <strong>下载簿</strong>
+          <span>DOWNLOAD LEDGER</span>
+        </span>
+      </a>
+      <div class="sync-block" :class="{ 'has-issue': syncIssues.length > 0 }">
+        <span class="sync-label">
+          <i class="status-dot" />
+          最后成功同步 · 北京时间
+        </span>
+        <strong>{{ formatSyncDate(lastSuccessAt) }}</strong>
+      </div>
+    </header>
+
+    <main>
+      <section class="intro">
+        <div>
+          <p class="eyebrow">APP DOWNLOAD INDEX <span class="eyebrow-dash">/</span> 官方报表汇总</p>
+          <h1>
+            {{ currentApp?.name ?? '应用下载统计' }}
+            <span v-if="currentApp?.englishName" class="h1-en">{{ currentApp.englishName }}</span>
+          </h1>
+          <p class="intro-sub">
+            {{ currentApp?.description ?? '应用商店官方下载报表' }}
+            <span class="dot-sep">·</span>
+            仅展示汇总数据
+          </p>
+        </div>
+        <a class="how-to" href="#notes">数字怎么读 <span aria-hidden="true">↘</span></a>
+      </section>
+
+      <section v-if="fatal || initialError" class="panel error-panel" role="alert">
+        <p class="eyebrow">CONNECTION LOST</p>
+        <h2>暂时无法读取数据</h2>
+        <p>{{ initialError || '请求失败，请稍后重试。' }}</p>
+        <button class="button-primary" type="button" @click="initialize">重新加载</button>
+      </section>
+
+      <section v-else-if="stats === null && loading" class="loading-shell" aria-live="polite" aria-label="正在载入统计数据">
+        <div class="skeleton skeleton-filter" />
+        <div class="skeleton-grid">
+          <div class="skeleton skeleton-hero" />
+          <div class="skeleton skeleton-card" />
+          <div class="skeleton skeleton-card" />
+        </div>
+        <div class="skeleton skeleton-chart" />
+        <p class="loading-copy">正在读取报表数据…</p>
+      </section>
+
+      <template v-else-if="stats !== null">
+        <section class="filter-panel" aria-label="筛选条件">
+          <div class="filter-top">
+            <label class="field field-app">
+              <span class="field-label">应用</span>
+              <span class="select-shell">
+                <select :value="selectedAppId" :disabled="(meta?.apps.length ?? 0) <= 1" @change="handleAppChange">
+                  <option v-for="app in meta?.apps" :key="app.id" :value="app.id">{{ app.name }}</option>
+                </select>
+                <span class="select-arrow" aria-hidden="true">⌄</span>
+              </span>
+            </label>
+            <div class="field field-dimension">
+              <span class="field-label">统计维度</span>
+              <div class="dimension-group" role="group" aria-label="统计维度">
+                <button
+                  type="button"
+                  class="dimension-button"
+                  :class="{ active: dimension === 'date' }"
+                  :aria-pressed="dimension === 'date'"
+                  @click="dimension = 'date'"
+                >按日趋势</button>
+                <button
+                  type="button"
+                  class="dimension-button"
+                  :class="{ active: dimension === 'model' }"
+                  :aria-pressed="dimension === 'model'"
+                  @click="dimension = 'model'"
+                >按机型</button>
+              </div>
+            </div>
+            <div v-if="dimension === 'date'" class="field field-range">
+              <span class="field-label">日期范围 <em>UTC</em></span>
+              <div class="preset-group" role="group" aria-label="快捷日期范围">
+                <button
+                  v-for="item in presets"
+                  :key="item.value"
+                  type="button"
+                  class="preset-button"
+                  :class="{ active: preset === item.value }"
+                  :aria-pressed="preset === item.value"
+                  :disabled="item.value === 'all' && stats.availability.earliest === null"
+                  @click="selectPreset(item.value)"
+                >{{ item.label }}</button>
+              </div>
+            </div>
+            <span v-else class="dimension-hint">机型统计按已同步区间查看，周期在下方选择</span>
+            <button
+              class="refresh-button"
+              type="button"
+              :disabled="loading || (dimension === 'model' && modelsLoading)"
+              @click="refreshCurrentView"
+            >
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6.3M20 4v7h-7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              {{ (loading || modelsLoading) ? '读取中' : '刷新显示' }}
+            </button>
+          </div>
+
+          <div class="filter-bottom">
+            <div class="listing-filter">
+              <span class="field-label">渠道</span>
+              <div class="listing-pills">
+                <button
+                  v-for="listing in stats.listings"
+                  :key="listing.id"
+                  type="button"
+                  class="listing-pill"
+                  :class="{ active: selectedListingIds.includes(listing.id) }"
+                  :aria-pressed="selectedListingIds.includes(listing.id)"
+                  @click="toggleListing(listing.id)"
+                >
+                  <i :class="listing.provider === 'huawei-harmony' ? 'pill-dot pill-dot-harmony' : 'pill-dot pill-dot-android'" />
+                  {{ listing.label }}
+                </button>
+                <button v-if="selectedListingIds.length < stats.listings.length" type="button" class="text-button" @click="selectAllListings">全选</button>
+              </div>
+            </div>
+            <form v-if="dimension === 'date'" class="custom-range" @submit.prevent="applyCustomRange">
+              <span class="field-label">自选</span>
+              <label class="date-input">
+                <span class="sr-only">开始日期（UTC）</span>
+                <input v-model="draftFrom" type="date" :min="earliestAllowed || undefined" :max="draftTo || undefined" aria-label="开始日期（UTC）" />
+              </label>
+              <span class="date-dash">—</span>
+              <label class="date-input">
+                <span class="sr-only">结束日期（UTC）</span>
+                <input v-model="draftTo" type="date" :min="draftFrom || earliestAllowed || undefined" aria-label="结束日期（UTC）" />
+              </label>
+              <button class="apply-button" type="submit" :disabled="!customRangeIsValid">应用</button>
+            </form>
+            <span v-else class="dimension-hint">机型维度不对应自定义日期，请选择机型快照周期</span>
+          </div>
+          <p v-if="rangeError && dimension === 'date'" class="field-error" role="alert">{{ rangeError }}</p>
+        </section>
+
+        <div v-if="loadError && dimension === 'date'" class="alert-banner" role="alert">
+          <strong>这次筛选没有加载成功</strong>
+          <span>{{ loadError }}。页面仍显示上一次成功读取的数据。</span>
+          <button type="button" class="alert-link" @click="refreshStats">重试</button>
+        </div>
+        <div v-if="issueText" class="alert-banner warning" role="status">
+          <strong>部分渠道最近一次同步未成功</strong>
+          <span>{{ issueText }}。统计仍显示最近一次成功同步的数据。</span>
+        </div>
+
+        <div v-if="dimension === 'date' && stats.availability.latest === null" class="panel empty-panel">
+          <p class="eyebrow">NO DATA YET</p>
+          <h2>还没有导入报表数据</h2>
+          <p>先通过受保护的同步入口拉取华为官方报表。第一次建议导入完整历史，再开启每日增量同步。</p>
+          <code>pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2024-08-30 --to 2026-12-21</code>
+        </div>
+
+        <template v-else-if="dimension === 'date'">
+          <section class="overview" :class="{ 'is-loading': loading }" :aria-busy="loading">
+            <article class="hero-card">
+              <div class="hero-topline">
+                <span>{{ rangeLabel }} <span class="hero-sep">/</span> UTC</span>
+                <span class="hero-channel-count">{{ activeListings.length }} 个渠道</span>
+              </div>
+              <div class="hero-main">
+                <div class="hero-number-wrap">
+                  <div class="hero-number">{{ displayNumber(totals.totalDownloads) }}<span>次</span></div>
+                  <p class="hero-caption">下载成功次数 <span>含更新下载</span></p>
+                </div>
+                <div class="hero-ring-wrap">
+                  <div class="hero-ring" :style="newShareStyle" role="img" :aria-label="newShare === null ? '本期新下载占比无数据' : `本期新下载占比 ${newShare}%`">
+                    <div class="hero-ring-inner">
+                      <strong>{{ newShare === null ? '—' : `${newShare}%` }}</strong>
+                      <span>新下载占比</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="hero-footer">
+                <div class="hero-metric">
+                  <span><i class="metric-dot metric-dot-new" />新下载</span>
+                  <strong>{{ displayNumber(totals.newDownloads) }}</strong>
+                </div>
+                <div class="hero-metric">
+                  <span><i class="metric-dot metric-dot-update" />更新下载</span>
+                  <strong>{{ displayNumber(totals.updateDownloads) }}</strong>
+                </div>
+                <div class="hero-days">
+                  <span>有数据</span>
+                  <strong>{{ totals.daysWithData }}<small> / {{ stats.rangeDays }} 天</small></strong>
+                </div>
+              </div>
+            </article>
+
+            <article
+              v-for="listing in stats.listings"
+              :key="listing.id"
+              class="source-card"
+              :class="{ active: selectedListingIds.includes(listing.id) }"
+            >
+              <button
+                type="button"
+                class="source-toggle"
+                :aria-pressed="selectedListingIds.includes(listing.id)"
+                :aria-label="`${selectedListingIds.includes(listing.id) ? '隐藏' : '显示'}${listing.label}渠道`"
+                @click="toggleListing(listing.id)"
+              >
+                <span class="source-head">
+                  <span class="source-icon" :class="listing.provider === 'huawei-harmony' ? 'source-icon-harmony' : 'source-icon-android'">
+                    {{ listing.provider === 'huawei-harmony' ? 'H' : 'A' }}
+                  </span>
+                  <span class="source-names">
+                    <strong>{{ listing.label }}</strong>
+                    <em>{{ providerSubtitle(listing) }}</em>
+                  </span>
+                  <span class="source-check" aria-hidden="true">{{ selectedListingIds.includes(listing.id) ? '已选' : '未选' }}</span>
+                </span>
+                <span class="source-total">{{ listing.daysWithData > 0 ? numberFormat(listing.totals.totalDownloads) : '—' }}<small>次</small></span>
+                <span class="source-breakdown">
+                  新下载 {{ listing.daysWithData > 0 ? numberFormat(listing.totals.newDownloads) : '—' }}
+                  <span>·</span>
+                  更新 {{ listing.daysWithData > 0 ? numberFormat(listing.totals.updateDownloads) : '—' }}
+                </span>
+                <span class="source-share-track" aria-hidden="true"><i :style="{ width: `${sourceShare(listing)}%` }" /></span>
+                <span class="source-meta">
+                  <span>最后同步 {{ formatSyncShort(listing.lastSuccessAt) }}</span>
+                  <span>起点 {{ formatDateDot(listing.statsFrom) }}</span>
+                  <span v-if="!listingHasStarted(listing)">统计尚未开始</span>
+                  <span v-else-if="listingRangeDays(listing) > listing.daysWithData">缺少 {{ listingRangeDays(listing) - listing.daysWithData }} 天</span>
+                  <span v-else-if="listing.lastError">同步异常</span>
+                  <span v-else>覆盖完整</span>
+                </span>
+              </button>
+              <a v-if="listing.storeUrl" class="store-link" :href="listing.storeUrl" target="_blank" rel="noopener noreferrer">
+                查看商店 <span aria-hidden="true">↗</span>
+              </a>
+            </article>
+          </section>
+
+          <section class="panel chart-panel" :class="{ 'is-loading': loading }">
+            <header class="panel-head">
+              <div>
+                <p class="eyebrow">TREND / 趋势</p>
+                <h2>下载趋势</h2>
+              </div>
+              <div class="granularity" role="group" aria-label="图表时间粒度">
+                <button type="button" :class="{ active: granularityMode === 'auto' }" :aria-pressed="granularityMode === 'auto'" @click="granularityMode = 'auto'">自动</button>
+                <button type="button" :class="{ active: granularityMode === 'day' }" :aria-pressed="granularityMode === 'day'" @click="granularityMode = 'day'">按日</button>
+                <button type="button" :class="{ active: granularityMode === 'month' }" :aria-pressed="granularityMode === 'month'" @click="granularityMode = 'month'">按月</button>
+              </div>
+            </header>
+            <DownloadChart :points="chartPoints" :granularity="chartGranularity" />
+            <p class="panel-foot">
+              {{ activeListings.length === 0 ? '请至少选择一个渠道。' : '数据点缺失时不连线，也不按 0 处理；按月汇总只累加该月内实际返回的日期。' }}
+            </p>
+          </section>
+
+          <div class="lower-grid">
+            <section class="panel table-panel" :class="{ 'is-loading': loading }">
+              <header class="panel-head">
+                <div>
+                  <p class="eyebrow">DAILY LEDGER / 明细</p>
+                  <h2>每日下载</h2>
+                </div>
+                <span class="panel-counter">{{ tableRows.length }} 个日期 · 最新在前</span>
+              </header>
+              <div v-if="activeListings.length === 0" class="table-empty">请选择至少一个渠道查看明细。</div>
+              <div v-else class="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">日期 <small>UTC</small></th>
+                      <th v-for="listing in activeListings" :key="listing.id" scope="col">{{ listing.label }}</th>
+                      <th scope="col" class="col-total">合计</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in tableRows" :key="row.date" :class="{ missing: !row.hasData }">
+                      <th scope="row">
+                        <span>{{ row.date }}</span>
+                        <small>{{ row.weekday }}</small>
+                      </th>
+                      <td v-for="cell in row.perListing" :key="cell.id">
+                        <template v-if="!cell.inScope">
+                          <span class="dash">未开始</span>
+                        </template>
+                        <template v-else-if="cell.day">
+                          <strong>{{ numberFormat(cell.day.totalDownloads) }}</strong>
+                          <small>新 {{ numberFormat(cell.day.newDownloads) }} · 更 {{ numberFormat(cell.day.updateDownloads) }}</small>
+                        </template>
+                        <span v-else class="dash">—</span>
+                      </td>
+                      <td class="col-total">
+                        <template v-if="row.hasData">
+                          <strong>{{ numberFormat(row.totalDownloads) }}</strong>
+                          <small>新 {{ numberFormat(row.newDownloads) }} · 更 {{ numberFormat(row.updateDownloads) }}</small>
+                        </template>
+                        <span v-else class="dash">—</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="panel-foot">空白数字表示“未返回该日数据”，不等于 0。0 只表示报表明确返回了 0。</p>
+            </section>
+
+            <aside id="notes" class="panel notes-panel">
+              <p class="eyebrow">READ THE NUMBERS / 口径</p>
+              <h2>数字怎么读</h2>
+              <ol class="notes-list">
+                <li>
+                  <span class="note-index">01</span>
+                  <div><strong>下载成功次数</strong><p>不是去重用户数、设备数或安装量。华为口径下，卸载后再次下载会再计一次。</p></div>
+                </li>
+                <li>
+                  <span class="note-index">02</span>
+                  <div><strong>总下载 = 新下载 + 更新下载</strong><p>大数字包含更新下载；想只看首次获取或重新下载，请看“新下载”。</p></div>
+                </li>
+                <li>
+                  <span class="note-index">03</span>
+                  <div><strong>日期是 UTC 自然日</strong><p>同步页显示的是北京时间；两者不是同一个“日界”，所以日期不互相转换。</p></div>
+                </li>
+                <li>
+                  <span class="note-index">04</span>
+                  <div><strong>没有数据，不等于 0</strong><p>华为报表可能不返回某些日期。页面保留空白并提示缺少天数，不会补零。</p></div>
+                </li>
+              </ol>
+              <div class="source-note">
+                <span>数据来源</span>
+                <strong>AppGallery Connect Reports API</strong>
+                <p>数据归集在 ESA Edge KV；页面只读取已经汇总好的每日数据。<br />统计起点：{{ stats.listings.map((listing) => `${listing.label} ${formatDateDot(listing.statsFrom)}`).join(' · ') }}</p>
+              </div>
+            </aside>
+          </div>
+        </template>
+        <ModelStatsView
+          v-else
+          ref="modelView"
+          :app-id="selectedAppId"
+          :selected-listing-ids="selectedListingIds"
+          @loading="modelsLoading = $event"
+        />
+      </template>
+    </main>
+
+    <footer class="page-footer">
+      <span>下载簿 · APP DOWNLOAD LEDGER</span>
+      <span>仅展示聚合数据 · 不采集用户级信息</span>
+    </footer>
+  </div>
+</template>

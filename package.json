@@ -1,0 +1,36 @@
+{
+  "name": "app-dl-stats",
+  "version": "0.1.0",
+  "private": true,
+  "description": "应用商店下载统计：Aliyun ESA Functions & Pages + Edge KV",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "dev:local": "tsx scripts/dev-server.ts",
+    "test": "vitest run",
+    "typecheck": "vue-tsc --noEmit",
+    "local:seed": "tsx scripts/seed-local.ts",
+    "sync:trigger": "tsx scripts/trigger-sync.ts",
+    "esa:dev": "esa-cli dev",
+    "esa:deploy": "esa-cli deploy --environment production"
+  },
+  "dependencies": {
+    "echarts": "^6.1.0",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "esa-cli": "^1.0.14",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.4"
+  }
+}

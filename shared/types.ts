@@ -1,0 +1,177 @@
+export type ProviderId = 'huawei-android' | 'huawei-harmony'
+
+export interface ListingConfig {
+  id: string
+  provider: ProviderId
+  label: string
+  appId: string
+  credential: string
+  storeUrl?: string
+  /** 该 APP 在该商店渠道的统计起点（UTC 日期，含）。早于该日期的数据不读取、不展示。 */
+  statsFrom: string
+}
+
+export interface AppConfig {
+  id: string
+  name: string
+  englishName?: string
+  description?: string
+  website?: string
+  listings: ListingConfig[]
+}
+
+export interface AppsConfig {
+  apps: AppConfig[]
+}
+
+export interface DailyDownloadCounts {
+  date: string
+  newDownloads: number
+  updateDownloads: number
+  totalDownloads: number
+}
+
+export interface SyncErrorRecord {
+  at: string
+  code: string
+  message: string
+}
+
+/**
+ * 一个渠道在 KV 中保存的一份完整快照。
+ *
+ * 日数据量很小，单渠道一份快照可以显著降低每次查询的 KV 读取次数。
+ * 写入前会检查序列化体积，超过安全边界时明确失败，而不是截断历史。
+ */
+export interface ListingSnapshot {
+  schemaVersion: 1
+  listingId: string
+  days: Record<string, DailyDownloadCounts>
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastRange: { from: string; to: string } | null
+  lastError: SyncErrorRecord | null
+  updatedAt: string | null
+}
+
+export interface DeviceModelRow {
+  deviceName: string
+  newDownloads: number
+  updateDownloads: number
+  totalDownloads: number
+}
+
+export interface DeviceSnapshot {
+  key: string
+  label: string
+  from: string
+  to: string
+  rows: DeviceModelRow[]
+  fetchedAt: string
+}
+
+/**
+ * 华为鸿蒙按机型报表只提供“查询区间内的汇总”，不是每日 × 机型。
+ * 因此机型快照以明确的时间区间存储，不能拆成每日数据。
+ */
+export interface DeviceStatsRecord {
+  schemaVersion: 1
+  listingId: string
+  windows: Record<string, DeviceSnapshot>
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+}
+
+export interface PublicDeviceSnapshot {
+  key: string
+  label: string
+  from: string
+  to: string
+  rows: DeviceModelRow[]
+  fetchedAt: string
+  totals: {
+    newDownloads: number
+    updateDownloads: number
+    totalDownloads: number
+  }
+}
+
+export interface ModelListing extends PublicListing {
+  supported: boolean
+  supportsDeviceName: boolean
+  snapshots: PublicDeviceSnapshot[]
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+}
+
+export interface ModelsResponse {
+  schemaVersion: 1
+  generatedAt: string
+  app: PublicApp
+  dimension: 'deviceName'
+  listings: ModelListing[]
+}
+
+export interface PublicListing {
+  id: string
+  provider: ProviderId
+  label: string
+  storeUrl?: string
+  statsFrom: string
+}
+
+export interface PublicApp {
+  id: string
+  name: string
+  englishName?: string
+  description?: string
+  website?: string
+  listings: PublicListing[]
+}
+
+export interface MetaResponse {
+  timezone: 'UTC'
+  apps: PublicApp[]
+}
+
+export interface ListingStats extends PublicListing {
+  days: DailyDownloadCounts[]
+  totals: {
+    newDownloads: number
+    updateDownloads: number
+    totalDownloads: number
+  }
+  daysWithData: number
+  availableFrom: string | null
+  availableTo: string | null
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+  updatedAt: string | null
+}
+
+export interface StatsResponse {
+  schemaVersion: 1
+  generatedAt: string
+  app: PublicApp
+  range: {
+    from: string
+    to: string
+    timezone: 'UTC'
+  }
+  rangeDays: number
+  availability: {
+    earliest: string | null
+    latest: string | null
+  }
+  listings: ListingStats[]
+}
+
+export interface ApiErrorBody {
+  error: {
+    code: string
+    message: string
+  }
+}
