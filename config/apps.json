@@ -13,7 +13,7 @@
           "label": "华为安卓",
           "appId": "119327635",
           "credential": "huawei-main",
-          "statsFrom": "2024-08-30",
+          "statsFrom": "2026-10-08",
           "storeUrl": "https://appgallery.huawei.com/app/C119327635"
         },
         {
@@ -22,7 +22,7 @@
           "label": "华为鸿蒙",
           "appId": "6917618784030791853",
           "credential": "huawei-main",
-          "statsFrom": "2024-08-30",
+          "statsFrom": "2026-10-08",
           "storeUrl": "https://appgallery.huawei.com/app/detail?id=io.xuxiaowei.www"
         }
       ]

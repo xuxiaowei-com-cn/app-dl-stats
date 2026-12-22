@@ -143,9 +143,12 @@ export async function syncListing(params: SyncListingParams): Promise<SyncResult
       timeoutMs: params.timeoutMs,
       nowSeconds: Math.floor(now.getTime() / 1000),
     })
+    const retainedDays = Object.fromEntries(
+      Object.entries(snapshot.days).filter(([date]) => date >= listing.statsFrom),
+    )
     const next: ListingSnapshot = {
       ...snapshot,
-      days: mergeDailyRows(snapshot.days, rows),
+      days: mergeDailyRows(retainedDays, rows),
       lastAttemptAt: nowIso,
       lastSuccessAt: nowIso,
       lastRange: window,

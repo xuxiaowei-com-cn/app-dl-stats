@@ -28,7 +28,7 @@
 | 日期 | 保留华为返回的 UTC 自然日；页面中的“最后成功同步”时间按北京时间显示 |
 | 缺失 | 未返回的日期是未知，不当作 0。只有报表明确返回的 0 才显示 0 |
 | 重复下载 | 华为口径下，卸载后重新下载会再计一次 |
-| 历史 | 鸿蒙 2024-08-30 之前的数据会返回全 0 行，这类历史无效，代码拒绝该区间。配置中两个渠道均从 2024-08-30 起 |
+| 历史 | 鸿蒙 2024-08-30 之前的数据会返回全 0 行，这类历史无效，代码拒绝该区间。当前配置中两个渠道的统计起点均为 2026-10-08 |
 | 更新 | 同步使用按日期覆盖。重复同步同一日期不会累加；历史数据会随每次查询被最新报表修订 |
 
 ### 机型维度
@@ -95,7 +95,7 @@ pnpm test
 
 ```bash
 export HUAWEI_SERVICE_ACCOUNT_FILE=/path/to/private.json
-pnpm local:seed -- --from 2024-08-30 --to 2026-12-21
+pnpm local:seed -- --from 2026-10-08 --to 2026-12-21
 pnpm local:seed -- --models
 ```
 
@@ -121,7 +121,7 @@ pnpm dev:local
 - `listings[].provider`：`huawei-android` 或 `huawei-harmony`；
 - `listings[].appId`：AppGallery Connect 的 appId（纯数字或控制台展示的 `C` 前缀数字）；不是 Android 包名；
 - `listings[].credential`：凭证引用，例如 `huawei-main`；
-- `listings[].statsFrom`：**必填**，该 APP 在该商店渠道的起始统计日期（UTC，含当日），例如 `2024-08-30`。早于它不回填、不展示；请求、日期选择和机型窗口都会受它约束。华为鸿蒙不允许早于报表实际可用的 `2024-08-30`；
+- `listings[].statsFrom`：**必填**，该 APP 在该商店渠道的起始统计日期（UTC，含当日），例如 `2026-10-08`。早于它不回填、不展示；请求、日期选择和机型窗口都会受它约束。华为鸿蒙不允许早于报表实际可用的 `2024-08-30`；
 - `listings[].storeUrl`：可选；
 - `apps[].englishName` / `description` / `website`：可选展示字段。
 
@@ -129,7 +129,7 @@ pnpm dev:local
 
 渠道级详细数据与机型统计的刷新方式不同：改完配置后运行 `pnpm build` 并重新部署。
 
-当前配置中，应用内部 ID 为 `forum-dock`，两个渠道的 `statsFrom` 均为 `2024-08-30`。如需把某商店从某天开始纳入统计，修改对应 listing 的 `statsFrom` 后重新部署并重新同步；KV 里更早的旧行会被 API 过滤，不会出现在看板和统计里。历史回填脚本首次也会从该日期开始。
+当前配置中，应用内部 ID 为 `forum-dock`，两个渠道的 `statsFrom` 均为 `2026-10-08`。如需把某商店从某天开始纳入统计，修改对应 listing 的 `statsFrom` 后重新部署并重新同步；KV 里更早的旧行会被 API 过滤，不会出现在看板和统计里。历史回填脚本首次也会从该日期开始。同步成功时也会清理该渠道早于 `statsFrom` 的旧按日行。
 
 ## 密钥和函数变量
 
@@ -192,7 +192,7 @@ pnpm sync:trigger -- --listing forum-dock-huawei-android
 pnpm sync:trigger -- --listing forum-dock-huawei-harmony
 
 # 日期回填：自动拆 ≤180 天，逐段等待完成
-pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2024-08-30 --to 2026-12-21
+pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2026-10-08 --to 2026-12-21
 
 # 鸿蒙机型快照：先有按日数据，再逐个窗口执行
 pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension model --window 30d
@@ -244,8 +244,8 @@ pnpm build
    ```bash
    export STATS_BASE_URL=https://你的域名
    export SYNC_HMAC_SECRET="$(cat .local/sync-secret)"
-   pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2024-08-30 --to 2026-12-21
-   pnpm sync:trigger -- --listing forum-dock-huawei-harmony --from 2024-08-30 --to 2026-12-21
+   pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2026-10-08 --to 2026-12-21
+   pnpm sync:trigger -- --listing forum-dock-huawei-harmony --from 2026-10-08 --to 2026-12-21
    for w in 7d 30d 90d 365d all; do
      pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension model --window "$w"
    done
