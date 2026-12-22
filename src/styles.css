@@ -108,6 +108,22 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
 .dot-sep { color: var(--line-strong); margin: 0 7px; }
 .official-link { color: var(--forest); text-decoration: underline; text-decoration-color: rgba(29, 91, 69, 0.35); text-underline-offset: 3px; }
 .official-link:hover { text-decoration-color: var(--forest); }
+.repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--ink);
+  color: var(--ink-soft);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+}
+.repo-link:hover { color: var(--forest); border-bottom-color: var(--forest); }
+.repo-link:focus-visible { border-radius: 3px; outline-offset: 5px; }
 .how-to { margin-bottom: 10px; padding-bottom: 4px; border-bottom: 1px solid var(--ink); text-decoration: none; font-size: 12px; white-space: nowrap; }
 .how-to span { display: inline-block; margin-left: 4px; transform: translateY(1px); }
 

@@ -558,7 +558,7 @@ onMounted(() => { void initialize() })
             </div>
             <span v-else-if="dimension === 'model'" class="dimension-hint">机型统计按已同步区间查看，周期在下方选择</span>
             <span v-else-if="dimension === 'github'" class="dimension-hint">GitHub 产物展示最新累计快照，不使用日期范围</span>
-            <span v-else class="dimension-hint">GitCode 仓库下载按官方日统计查看，不使用日期范围</span>
+            <span v-else class="dimension-hint">按官方日统计查看，不使用日期范围</span>
             <button
               class="refresh-button"
               type="button"

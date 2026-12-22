@@ -457,8 +457,6 @@ defineExpose({ refresh: loadGithub })
 .github-view { margin-bottom: 20px; }
 .github-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin: 8px 0 16px; }
 .github-head h2 { margin: 0; font-family: var(--serif); font-size: 33px; font-weight: 500; letter-spacing: -0.035em; line-height: 1.1; }
-.repo-link { display: inline-flex; align-items: center; gap: 6px; padding-bottom: 4px; border-bottom: 1px solid var(--ink); text-decoration: none; color: var(--ink-soft); font-size: 12px; }
-.repo-link:hover { color: var(--forest); }
 .github-empty { padding: 30px; }
 .github-empty h2 { margin: 0 0 11px; font-family: var(--serif); font-size: 30px; font-weight: 500; letter-spacing: -0.025em; }
 .github-empty p:not(.eyebrow) { max-width: 650px; margin: 0 0 15px; color: var(--ink-soft); font-size: 13px; line-height: 1.75; }
@@ -482,7 +480,6 @@ defineExpose({ refresh: loadGithub })
 .github-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr); gap: 18px; align-items: start; }
 .github-panel { min-width: 0; margin-bottom: 16px; padding: 21px 21px 18px; }
 .github-panel .panel-head { margin-bottom: 15px; }
-.github-panel .panel-head h2 { font-size: 25px; }
 .github-panel-note { margin-top: 17px; color: var(--muted); font-size: 10px; white-space: nowrap; }
 .gh-more { display: block; margin: 16px 0 0; white-space: normal; line-height: 1.65; }
 .release-rows { display: flex; flex-direction: column; gap: 0; }
