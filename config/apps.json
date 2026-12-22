@@ -6,6 +6,7 @@
       "englishName": "ForumDock",
       "description": "专注论坛阅读的原生客户端",
       "website": "https://www.xuxiaowei.com.cn",
+      "statisticsNote": "应用统计数据来源于应用商店及 Git 仓库下载，APP 内不存在遥测功能。",
       "listings": [
         {
           "id": "forum-dock-huawei-android",

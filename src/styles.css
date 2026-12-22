@@ -105,6 +105,7 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
 .title-link:focus-visible { border-radius: 4px; outline-offset: 7px; }
 .h1-en { display: block; margin-top: 13px; color: var(--muted); font-family: var(--sans); font-size: 0.235em; font-weight: 650; letter-spacing: 0.21em; line-height: 1.4; text-transform: uppercase; }
 .intro-sub { margin: 17px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.6; }
+.intro-note { margin: 10px 0 0; padding-left: 9px; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: 11px; line-height: 1.65; }
 .dot-sep { color: var(--line-strong); margin: 0 7px; }
 .official-link { color: var(--forest); text-decoration: underline; text-decoration-color: rgba(29, 91, 69, 0.35); text-underline-offset: 3px; }
 .official-link:hover { text-decoration-color: var(--forest); }

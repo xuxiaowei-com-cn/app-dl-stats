@@ -19,6 +19,8 @@ export interface AppConfig {
   englishName?: string
   description?: string
   website?: string
+  /** 页面展示的应用级统计说明。 */
+  statisticsNote?: string
   listings: ListingConfig[]
 }
 
@@ -131,6 +133,7 @@ export interface PublicApp {
   englishName?: string
   description?: string
   website?: string
+  statisticsNote?: string
   listings: PublicListing[]
 }
 

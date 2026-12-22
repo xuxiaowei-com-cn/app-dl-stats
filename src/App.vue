@@ -480,6 +480,7 @@ onMounted(() => { void initialize() })
               <a class="official-link" :href="currentApp.website" target="_blank" rel="noopener noreferrer">官网 ↗</a>
             </template>
           </p>
+          <p v-if="currentApp?.statisticsNote" class="intro-note">{{ currentApp.statisticsNote }}</p>
         </div>
         <a class="how-to" href="#notes">数字怎么读 <span aria-hidden="true">↘</span></a>
       </section>

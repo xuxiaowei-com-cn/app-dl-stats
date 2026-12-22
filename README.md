@@ -179,7 +179,7 @@ pnpm dev:local
 - `listings[].credential`：凭证引用，例如 `huawei-main`；
 - `listings[].statsFrom`：**必填**，该 APP 在该商店渠道的起始统计日期（UTC，含当日），例如 `2026-10-08`。早于它不回填、不展示；请求、日期选择和机型窗口都会受它约束。华为鸿蒙不允许早于报表实际可用的 `2024-08-30`；
 - `listings[].storeUrl`：可选；
-- `apps[].englishName` / `description` / `website`：可选展示字段。
+- `apps[].englishName` / `description` / `website` / `statisticsNote`：可选展示字段；`statisticsNote` 是显示在标题下方的应用级统计说明。
 
 一个 APP 可以有多个渠道。一个开发者账号下的多个 APP 可以引用同一个凭证。
 

@@ -94,9 +94,12 @@ describe('看板 API', () => {
     expect(metaResponse.status).toBe(200)
     expect(metaText).not.toContain('credential')
     expect(metaText).not.toContain('"appId"')
-    const meta = JSON.parse(metaText) as { apps: Array<{ listings: Array<Record<string, unknown>> }> }
+    const meta = JSON.parse(metaText) as {
+      apps: Array<{ statisticsNote?: string; listings: Array<Record<string, unknown>> }>
+    }
     expect(meta.apps[0]?.listings[0]).not.toHaveProperty('credential')
     expect(meta.apps[0]?.listings[0]).not.toHaveProperty('appId')
+    expect(meta.apps[0]?.statisticsNote).toContain('APP 内不存在遥测功能')
     const response = await handleRequest(
       new Request('https://example.test/api/stats?app=forum-dock&from=2026-12-20&to=2026-12-21'),
       { env: {}, kv },

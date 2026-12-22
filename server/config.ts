@@ -102,7 +102,7 @@ export function validateAppsConfig(raw: unknown): AppsConfig {
       name: value.name.trim(),
       listings,
     }
-    for (const key of ['englishName', 'description', 'website'] as const) {
+    for (const key of ['englishName', 'description', 'website', 'statisticsNote'] as const) {
       const field = value[key]
       if (field !== undefined) {
         if (typeof field !== 'string') fail(`app ${value.id} 的 ${key} 必须是字符串`)
@@ -152,6 +152,7 @@ export function toPublicApp(app: AppConfig): PublicApp {
   if (app.englishName !== undefined) publicApp.englishName = app.englishName
   if (app.description !== undefined) publicApp.description = app.description
   if (app.website !== undefined) publicApp.website = app.website
+  if (app.statisticsNote !== undefined) publicApp.statisticsNote = app.statisticsNote
   return publicApp
 }
 
