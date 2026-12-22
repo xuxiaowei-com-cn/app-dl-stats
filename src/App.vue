@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import DownloadChart from './components/DownloadChart.vue'
 import ModelStatsView from './components/ModelStatsView.vue'
 import GithubStatsView from './components/GithubStatsView.vue'
+import GitcodeStatsView from './components/GitcodeStatsView.vue'
 import type { ApiErrorBody, ListingStats, MetaResponse, PublicListing, StatsResponse } from '../shared/types'
 import { inclusiveDays, normalizeYmd } from '../shared/dates'
 import {
@@ -15,7 +16,7 @@ import {
 
 type Preset = '7' | '30' | '90' | '365' | 'all' | 'custom'
 type GranularityMode = 'auto' | 'day' | 'month'
-type Dimension = 'date' | 'model' | 'github'
+type Dimension = 'date' | 'model' | 'github' | 'gitcode'
 
 const meta = ref<MetaResponse | null>(null)
 const stats = ref<StatsResponse | null>(null)
@@ -29,6 +30,9 @@ const modelsLoading = ref(false)
 const githubView = ref<InstanceType<typeof GithubStatsView> | null>(null)
 const githubLoading = ref(false)
 const githubLastSuccessAt = ref<string | null>(null)
+const gitcodeView = ref<InstanceType<typeof GitcodeStatsView> | null>(null)
+const gitcodeLoading = ref(false)
+const gitcodeLastSuccessAt = ref<string | null>(null)
 const anchorTo = ref('')
 const draftFrom = ref('')
 const draftTo = ref('')
@@ -48,12 +52,13 @@ const presets: Array<{ value: Exclude<Preset, 'custom'>; label: string }> = [
 ]
 
 const currentApp = computed(() => meta.value?.apps.find((app) => app.id === selectedAppId.value) ?? null)
+function isListingInDimension(listing: Pick<PublicListing, 'provider'>, dim: Dimension): boolean {
+  if (dim === 'github') return listing.provider === 'github-releases'
+  if (dim === 'gitcode') return listing.provider === 'gitcode-repository'
+  return listing.provider === 'huawei-android' || listing.provider === 'huawei-harmony'
+}
 const sourceOptions = computed<PublicListing[]>(() => {
-  return (stats.value?.app.listings ?? []).filter((listing) =>
-    dimension.value === 'github'
-      ? listing.provider === 'github-releases'
-      : listing.provider !== 'github-releases',
-  )
+  return (stats.value?.app.listings ?? []).filter((listing) => isListingInDimension(listing, dimension.value))
 })
 const activeListings = computed<ListingStats[]>(() => {
   if (stats.value === null) return []
@@ -101,9 +106,11 @@ const allSyncValues = computed(() => {
   return values.filter((value): value is string => value !== null).sort()
 })
 const lastSuccessAt = computed(() => allSyncValues.value.at(-1) ?? null)
-const headerLastSuccessAt = computed(() =>
-  dimension.value === 'github' ? githubLastSuccessAt.value : lastSuccessAt.value,
-)
+const headerLastSuccessAt = computed(() => {
+  if (dimension.value === 'github') return githubLastSuccessAt.value
+  if (dimension.value === 'gitcode') return gitcodeLastSuccessAt.value
+  return lastSuccessAt.value
+})
 const syncIssues = computed(() => {
   return (stats.value?.listings ?? []).filter(
     (listing) =>
@@ -229,11 +236,7 @@ async function loadStats(options: LoadStatsOptions): Promise<void> {
     selectedAppId.value = data.app.id
     const eligibleIds = new Set(
       data.app.listings
-        .filter((listing) =>
-          dimension.value === 'github'
-            ? listing.provider === 'github-releases'
-            : listing.provider !== 'github-releases',
-        )
+        .filter((listing) => isListingInDimension(listing, dimension.value))
         .map((listing) => listing.id),
     )
     const validSelected = selectedListingIds.value.filter((id) => eligibleIds.has(id))
@@ -338,6 +341,8 @@ async function refreshCurrentView(): Promise<void> {
     await modelView.value?.refresh()
   } else if (dimension.value === 'github') {
     await githubView.value?.refresh()
+  } else if (dimension.value === 'gitcode') {
+    await gitcodeView.value?.refresh()
   } else {
     await refreshStats()
   }
@@ -348,14 +353,11 @@ function setDimension(next: Dimension): void {
   dimension.value = next
   if (stats.value !== null) {
     selectedListingIds.value = stats.value.app.listings
-      .filter((listing) =>
-        next === 'github'
-          ? listing.provider === 'github-releases'
-          : listing.provider !== 'github-releases',
-      )
+      .filter((listing) => isListingInDimension(listing, next))
       .map((listing) => listing.id)
   }
   if (next === 'github') githubLastSuccessAt.value = null
+  if (next === 'gitcode') gitcodeLastSuccessAt.value = null
 }
 
 async function handleAppChange(event: Event): Promise<void> {
@@ -370,6 +372,8 @@ async function handleAppChange(event: Event): Promise<void> {
   modelsLoading.value = false
   githubLoading.value = false
   githubLastSuccessAt.value = null
+  gitcodeLoading.value = false
+  gitcodeLastSuccessAt.value = null
   await loadStats({ appId: value, resetSelection: true, preset: '30' })
 }
 
@@ -402,12 +406,14 @@ function listingHasStarted(listing: ListingStats): boolean {
 
 function providerSubtitle(listing: ListingStats): string {
   if (listing.provider === 'github-releases') return 'GitHub · Releases'
+  if (listing.provider === 'gitcode-repository') return 'GitCode · 仓库'
   return listing.provider === 'huawei-harmony' ? 'AppGallery · HarmonyOS 5+' : 'AppGallery · Android'
 }
 
 function providerDotClass(provider: PublicListing['provider']): string {
   if (provider === 'huawei-harmony') return 'pill-dot-harmony'
   if (provider === 'github-releases') return 'pill-dot-github'
+  if (provider === 'gitcode-repository') return 'pill-dot-gitcode'
   return 'pill-dot-android'
 }
 
@@ -428,7 +434,7 @@ onMounted(() => { void initialize() })
           <span>DOWNLOAD LEDGER</span>
         </span>
       </a>
-      <div class="sync-block" :class="{ 'has-issue': dimension !== 'github' && syncIssues.length > 0 }">
+      <div class="sync-block" :class="{ 'has-issue': (dimension === 'date' || dimension === 'model') && syncIssues.length > 0 }">
         <span class="sync-label">
           <i class="status-dot" />
           最后成功同步 · 北京时间
@@ -526,6 +532,13 @@ onMounted(() => { void initialize() })
                   :aria-pressed="dimension === 'github'"
                   @click="setDimension('github')"
                 >GitHub 产物</button>
+                <button
+                  type="button"
+                  class="dimension-button"
+                  :class="{ active: dimension === 'gitcode' }"
+                  :aria-pressed="dimension === 'gitcode'"
+                  @click="setDimension('gitcode')"
+                >GitCode</button>
               </div>
             </div>
             <div v-if="dimension === 'date'" class="field field-range">
@@ -544,15 +557,16 @@ onMounted(() => { void initialize() })
               </div>
             </div>
             <span v-else-if="dimension === 'model'" class="dimension-hint">机型统计按已同步区间查看，周期在下方选择</span>
-            <span v-else class="dimension-hint">GitHub 产物展示最新累计快照，不使用日期范围</span>
+            <span v-else-if="dimension === 'github'" class="dimension-hint">GitHub 产物展示最新累计快照，不使用日期范围</span>
+            <span v-else class="dimension-hint">GitCode 仓库下载按官方日统计查看，不使用日期范围</span>
             <button
               class="refresh-button"
               type="button"
-              :disabled="loading || (dimension === 'model' && modelsLoading) || (dimension === 'github' && githubLoading)"
+              :disabled="loading || (dimension === 'model' && modelsLoading) || (dimension === 'github' && githubLoading) || (dimension === 'gitcode' && gitcodeLoading)"
               @click="refreshCurrentView"
             >
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6.3M20 4v7h-7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
-              {{ (loading || modelsLoading || githubLoading) ? '读取中' : '刷新显示' }}
+              {{ (loading || modelsLoading || githubLoading || gitcodeLoading) ? '读取中' : '刷新显示' }}
             </button>
           </div>
 
@@ -589,7 +603,8 @@ onMounted(() => { void initialize() })
               <button class="apply-button" type="submit" :disabled="!customRangeIsValid">应用</button>
             </form>
             <span v-else-if="dimension === 'model'" class="dimension-hint">机型维度不对应自定义日期，请选择机型快照周期</span>
-            <span v-else class="dimension-hint">GitHub 累计数不按日期过滤</span>
+            <span v-else-if="dimension === 'github'" class="dimension-hint">GitHub 累计数不按日期过滤</span>
+            <span v-else class="dimension-hint">GitCode 使用官方返回的统计日期</span>
           </div>
           <p v-if="rangeError && dimension === 'date'" class="field-error" role="alert">{{ rangeError }}</p>
         </section>
@@ -599,7 +614,7 @@ onMounted(() => { void initialize() })
           <span>{{ loadError }}。页面仍显示上一次成功读取的数据。</span>
           <button type="button" class="alert-link" @click="refreshStats">重试</button>
         </div>
-        <div v-if="issueText && dimension !== 'github'" class="alert-banner warning" role="status">
+        <div v-if="issueText && (dimension === 'date' || dimension === 'model')" class="alert-banner warning" role="status">
           <strong>部分渠道最近一次同步未成功</strong>
           <span>{{ issueText }}。统计仍显示最近一次成功同步的数据。</span>
         </div>
@@ -797,12 +812,20 @@ onMounted(() => { void initialize() })
           @loading="modelsLoading = $event"
         />
         <GithubStatsView
-          v-else
+          v-else-if="dimension === 'github'"
           ref="githubView"
           :app-id="selectedAppId"
           :selected-listing-ids="selectedListingIds"
           @loading="githubLoading = $event"
           @sync="githubLastSuccessAt = $event"
+        />
+        <GitcodeStatsView
+          v-else
+          ref="gitcodeView"
+          :app-id="selectedAppId"
+          :selected-listing-ids="selectedListingIds"
+          @loading="gitcodeLoading = $event"
+          @sync="gitcodeLastSuccessAt = $event"
         />
       </template>
     </main>

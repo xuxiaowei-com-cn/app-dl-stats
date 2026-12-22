@@ -10,10 +10,11 @@
 - 页面顶部和渠道卡片显示**最后成功同步日期**（北京时间），另有失败状态；
 - 华为鸿蒙按机型统计：近 7 / 30 / 90 / 365 天、全部已同步；
 - GitHub Releases 产物下载：按仓库、Release、产物展示累计下载次数，可按平台筛选；
+- GitCode 仓库下载：按日展示官方仓库下载使用量、累计量与历史趋势；
 - 受 HMAC 保护的同步入口、历史回填和定时任务调用脚本；
 - 公开的只读统计 API，密钥不会下发到浏览器。
 
-> 已接入华为安卓、华为鸿蒙和 GitHub Releases；iOS、Google Play 等后续通过适配器增加。
+> 已接入华为安卓、华为鸿蒙、GitHub Releases 和 GitCode 仓库；iOS、Google Play 等后续通过适配器增加。
 
 ![按日下载趋势和最后同步日期](docs/dashboard.png)
 
@@ -21,12 +22,15 @@
 
 ![GitHub Releases 产物下载](docs/github.png)
 
+![GitCode 仓库下载](docs/gitcode.png)
+
 ## 数据口径
 
 | 项目 | 说明 |
 | --- | --- |
 | 来源 | AppGallery Connect Reports API。华为安卓 `.../v1/appDownloadExport/{appId}`；华为鸿蒙 `.../v1/harmony/appDownloadAnalysisExport/{appId}` |
 | GitHub 来源 | `GET /repos/{owner}/{repo}/releases` 返回的 `assets[].download_count`；包含正常与预发布版本，排除草稿 |
+| GitCode 来源 | `GET /api/v5/repos/{owner}/{repo}/download_statistics` 返回的 `today_dl_cnt` / `total_dl_cnt` |
 | 主指标 | 下载成功次数 = 新下载成功次数 + 更新下载成功次数 |
 | 不是 | 去重用户数、设备数、安装量、DAU |
 | 日期 | 保留华为返回的 UTC 自然日；页面中的“最后成功同步”时间按北京时间显示 |
@@ -79,6 +83,20 @@
 
 Token 仅在服务端请求头 `Authorization: Bearer` 里使用，不进入 KV、浏览器或日志。
 
+### GitCode 仓库下载
+
+当前配置的仓库是 `xuxiaowei-io/discourse-app-release`，渠道 ID 是 `forum-dock-gitcode-repository`。页面新增「GitCode」统计维度，展示：
+
+- GitCode 仓库历史累计下载使用量、最近 30 个统计日合计、单日最高值和有数据的日期数；
+- 每日新增下载和截至当天的累计下载；
+- 同步时间和完整口径说明。
+
+GitCode 官方口径是**仓库级下载使用量**：包含 Clone、Pull、zip 源码包和 Release 下载，每日凌晨更新。它不区分 APK/AAB/HAP/APP，也不能拆分到具体 Release 或产物，因此单独成视图，不与华为或 GitHub 的数字相加甚至不做跨来源合计。
+
+官方 API 返回的 GitCode 日期直接作为统计日期展示，不转换时区。接口一次查询最多 365 天，代码会自动拆分并保存每日数据。`statsFrom` 控制保存和展示的起始日期。GitCode 页面展示的“下载使用量”可能比按日接口更新更快，因此瞬时页面值和 API 的最新完整统计日可能不完全相同；看板以 `/download_statistics` 为准。
+
+该接口当前可匿名调用，不需要凭证；如后续受限再配置访问 Token。
+
 ## 结构
 
 ```text
@@ -88,10 +106,11 @@ ESA Pages（dist/）
         ├─ GET  /api/stats
         ├─ GET  /api/models
         ├─ GET  /api/github
+        ├─ GET  /api/gitcode
         ├─ GET  /api/health
         └─ POST /internal/sync  ← HMAC
                  │
-   华为官方 Reports API → CSV / GitHub Releases API → 校验 / 规范化
+   华为官方 Reports API / GitHub Releases API / GitCode API → 校验 / 规范化
                  │
           ESA Edge KV
 ```
@@ -107,6 +126,7 @@ ESA Pages（dist/）
 | `dlstats_v1_<listingId>` | 全部按日数据、最后尝试/成功时间、最后错误 |
 | `dlstats_v1_<listingId>_devices` | 鸿蒙机型快照（按窗口 key 保存） |
 | `dlstats_v1_<listingId>_github` | GitHub Release / 产物累计下载、每日累计快照和同步状态 |
+| `dlstats_v1_<listingId>_gitcode` | GitCode 每日新增、累计下载和同步状态 |
 
 所有日期数据都放在一个渠道快照中（不是每年一个 KV key）。当前真实数据约 18 万字节，远低于 ESA 单个 value 的 1.8 MB 上限；代码在 `1,650,000` 字节时会明确失败，不截断历史。这样每次看板查询只需要每渠道一次 KV 读取。
 
@@ -133,6 +153,8 @@ pnpm local:seed -- --models
 
 第一次会按 ≤180 天拆段，拉取两个渠道的全部历史；以后再执行不带参数的命令，只拉最近 7 天。`--models` 会依次同步 5 个鸿蒙机型窗口（仅鸿蒙）。本机数据保存在被 `.gitignore` 忽略的 `.local/kv.json`，同时生成供 ESA CLI 本地运行时使用的 `kv.json`。
 
+GitHub 和 GitCode 数据可以分别用 `pnpm local:seed -- --github`（可选 `GITHUB_TOKEN`）和 `pnpm local:seed -- --gitcode` 同步；这两个开关也可以同时传。它们仍会顺带拉取华为的日常增量，需要本机提供华为凭证。
+
 ### 本地看板
 
 ```bash
@@ -152,6 +174,7 @@ pnpm dev:local
 - `listings[].id`：渠道全局唯一 ID，决定 KV key；
 - `listings[].provider`：`huawei-android` 或 `huawei-harmony`；
 - `listings[].provider` 也可以为 `github-releases`；此时填写 `repository`（`owner/repo`），不填 `appId` / `credential`；
+- `listings[].provider` 也可以为 `gitcode-repository`；同样填写 `repository`（`owner/repo`），不填 `appId` / `credential`；
 - `listings[].appId`：AppGallery Connect 的 appId（纯数字或控制台展示的 `C` 前缀数字）；不是 Android 包名；
 - `listings[].credential`：凭证引用，例如 `huawei-main`；
 - `listings[].statsFrom`：**必填**，该 APP 在该商店渠道的起始统计日期（UTC，含当日），例如 `2026-10-08`。早于它不回填、不展示；请求、日期选择和机型窗口都会受它约束。华为鸿蒙不允许早于报表实际可用的 `2024-08-30`；
@@ -162,7 +185,7 @@ pnpm dev:local
 
 渠道级详细数据与机型统计的刷新方式不同：改完配置后运行 `pnpm build` 并重新部署。
 
-当前配置中，应用内部 ID 为 `forum-dock`，华为安卓、华为鸿蒙和 GitHub Releases 的 `statsFrom` 均为 `2026-10-08`。如需把某商店从某天开始纳入统计，修改对应 listing 的 `statsFrom` 后重新部署并重新同步；KV 里更早的旧行会被 API 过滤，不会出现在看板和统计里。历史回填脚本首次也会从该日期开始。同步成功时也会清理华为渠道早于 `statsFrom` 的旧按日行；GitHub 的累计值不能按起始日切割，`statsFrom` 只用于过滤观测日期。
+当前配置中，应用内部 ID 为 `forum-dock`，华为安卓、华为鸿蒙、GitHub Releases 和 GitCode 的 `statsFrom` 均为 `2026-10-08`。如需把某商店从某天开始纳入统计，修改对应 listing 的 `statsFrom` 后重新部署并重新同步；KV 里更早的旧行会被 API 过滤，不会出现在看板和统计里。历史回填脚本首次也会从该日期开始。同步成功时也会清理华为渠道早于 `statsFrom` 的旧按日行；GitHub 的累计值不能按起始日切割，`statsFrom` 只用于过滤观测日期；GitCode 则按日期过滤每日统计。
 
 ## 密钥和函数变量
 
@@ -223,6 +246,16 @@ GitHub 产物累计快照请求体：
 - 一次拉取全部 Release 和产物并保存累计快照，同时记录本次累计总数；
 - 请求时如有 `GITHUB_TOKEN` 会以 Bearer Token 发送，否则匿名读取公开仓库。
 
+GitCode 仓库下载同步请求体：
+
+```json
+{ "listingId": "forum-dock-gitcode-repository", "dimension": "gitcode" }
+```
+
+- 不接受 `from`、`to`、`window`；服务器从该渠道 `statsFrom` 到当前日期查询官方每日统计；
+- 超过 365 天的范围自动拆分，保存 `today_dl_cnt`（每日新增）和 `total_dl_cnt`（截至当天累计）；
+- 官方接口当前可匿名访问；GitCode 页面上的实时“下载使用量”和 API 的完整统计日可能有时间差。
+
 ### 本机/CI 触发脚本
 
 需要 Node.js 和本项目代码；只把 `SYNC_HMAC_SECRET` 放进环境变量，不放进命令行。
@@ -244,9 +277,12 @@ pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension model --win
 
 # GitHub Releases 产物累计快照
 pnpm sync:trigger -- --listing forum-dock-github-releases --dimension github
+
+# GitCode 仓库下载按日统计
+pnpm sync:trigger -- --listing forum-dock-gitcode-repository --dimension gitcode
 ```
 
-脚本收到 `202` 后会轮询 `/api/stats`、`/api/models` 或 `/api/github` 的 `lastAttemptAt` 直到确认任务写入 KV（或看到错误）。`--no-wait` 只接收 `202` 就返回，此时不会自动拆大区间。
+脚本收到 `202` 后会轮询 `/api/stats`、`/api/models`、`/api/github` 或 `/api/gitcode` 的 `lastAttemptAt` 直到确认任务写入 KV（或看到错误）。`--no-wait` 只接收 `202` 就返回，此时不会自动拆大区间。
 
 ### 定时任务
 
@@ -256,6 +292,7 @@ pnpm sync:trigger -- --listing forum-dock-github-releases --dimension github
 2. 每周额外回看近 30 天以吸收延迟修订（需要支持 30 天范围的单次日期同步；当前 `/internal/sync` 接受 ≤180 天，所以直接传 `from/to` 即可）；
 3. 鸿蒙机型快照逐个调用 `7d`、`30d`、`90d`、`365d`、`all`，不要并行调用同一渠道的多个窗口。
 4. 每天额外调用一次 GitHub 产物同步（`--dimension github --listing forum-dock-github-releases`），以保存新的累计快照；该调用会消耗 1 次 GitHub API 请求（仓库超过 100 个 Release 时每页 1 次）。
+5. 每天额外调用一次 GitCode 仓库下载同步（`--dimension gitcode --listing forum-dock-gitcode-repository`），保存当日新增和累计；官方日期更新后执行即可。
 
 页面接口是只读的，不能从页面触发需要凭证的同步。同步接口的 HMAC 密钥必须只放在调度器的秘密变量里。
 
@@ -300,6 +337,7 @@ pnpm build
      pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension model --window "$w"
    done
    pnpm sync:trigger -- --listing forum-dock-github-releases --dimension github
+   pnpm sync:trigger -- --listing forum-dock-gitcode-repository --dimension gitcode
    ```
 
 首次日期回填是每 180 天一段，等上一段写入后再继续，避免覆盖并发写入。KV 传播最长约 300 秒；完成一段后页面可能短暂不显示新数据，刷新即可看到。
@@ -321,10 +359,11 @@ pnpm build
 | GET | `/api/stats?app=forum-dock&from=YYYY-MM-DD&to=YYYY-MM-DD` | 按日明细和渠道合计；无 `from/to` 时默认最近 30 天，以最新有数据日期为终点 |
 | GET | `/api/models?app=forum-dock` | 机型快照，包括不支持机型维度的安卓渠道（`supported:false`） |
 | GET | `/api/github?app=forum-dock` | GitHub Release、产物累计下载和累计快照记录 |
+| GET | `/api/gitcode?app=forum-dock` | GitCode 仓库每日下载使用量、累计量和同步状态 |
 | GET | `/api/health` | 运行状态和服务器时间，不访问 KV |
 | POST | `/internal/sync` | HMAC 保护的同步入口；见上 |
 
-`StatsResponse` 中每个渠道带 `lastAttemptAt`、`lastSuccessAt`、`lastError`；页面顶部的“最后成功同步”按当前视图取对应渠道的 `lastSuccessAt` 最大值，以北京时间显示。华为渠道卡片显示各自的最后成功同步时间，GitHub 视图也单独显示最后同步时间。
+`StatsResponse` 中每个渠道带 `lastAttemptAt`、`lastSuccessAt`、`lastError`；页面顶部的“最后成功同步”按当前视图取对应渠道的 `lastSuccessAt` 最大值，以北京时间显示。华为渠道卡片显示各自的最后成功同步时间，GitHub 和 GitCode 视图也分别显示最后同步时间。
 
 ## 测试
 
@@ -334,7 +373,7 @@ pnpm typecheck
 pnpm build
 ```
 
-测试不调用外部服务。真实华为接口的只读联调用上面 `local:seed` 完成，密钥只来自环境变量。已验证 2024-08-30 至 2026-12-21 的华为安卓/鸿蒙接口、鸿蒙机型 5 个窗口，以及机型合计与同区间按日合计一致。
+测试不调用外部服务（GitHub、GitCode 都通过模拟响应覆盖，包括分页、日期范围拆分、失败保留和 API 路由）。真实华为接口的只读联调用上面 `local:seed` 完成，密钥只来自环境变量。已验证 2024-08-30 至 2026-12-21 的华为安卓/鸿蒙接口、鸿蒙机型 5 个窗口，以及机型合计与同区间按日合计一致。
 
 ### 验证边界
 

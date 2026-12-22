@@ -173,6 +173,7 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
 .listing-pill.active .pill-dot-android { background: var(--ochre); }
 .listing-pill.active .pill-dot-harmony { background: var(--forest); }
 .listing-pill.active .pill-dot-github { background: var(--ink); }
+.listing-pill.active .pill-dot-gitcode { background: #b0602b; }
 .text-button { padding: 4px 2px; border: 0; background: transparent; color: var(--muted); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
 .text-button:hover { color: var(--forest); }
 .custom-range { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }

@@ -1,4 +1,4 @@
-export type ProviderId = 'huawei-android' | 'huawei-harmony' | 'github-releases'
+export type ProviderId = 'huawei-android' | 'huawei-harmony' | 'github-releases' | 'gitcode-repository'
 
 export interface ListingConfig {
   id: string
@@ -234,6 +234,46 @@ export interface GithubResponse {
   generatedAt: string
   app: PublicApp
   listings: GithubListingStats[]
+}
+
+export interface GitcodeDay {
+  date: string
+  downloads: number
+  cumulative: number
+}
+
+export interface GitcodeSnapshot {
+  schemaVersion: 1
+  listingId: string
+  repository: string
+  days: Record<string, GitcodeDay>
+  totalDownloads: number
+  historyTotal: number
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+}
+
+export interface GitcodeListingStats extends PublicListing {
+  repository: string
+  repositoryUrl: string
+  supported: boolean
+  days: GitcodeDay[]
+  totalDownloads: number | null
+  historyTotal: number | null
+  daysWithData: number
+  availableFrom: string | null
+  availableTo: string | null
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+}
+
+export interface GitcodeResponse {
+  schemaVersion: 1
+  generatedAt: string
+  app: PublicApp
+  listings: GitcodeListingStats[]
 }
 
 export interface ApiErrorBody {

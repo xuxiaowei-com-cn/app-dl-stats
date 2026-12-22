@@ -32,6 +32,14 @@
           "repository": "xuxiaowei-io/discourse-app-release",
           "statsFrom": "2026-10-08",
           "storeUrl": "https://github.com/xuxiaowei-io/discourse-app-release/releases"
+        },
+        {
+          "id": "forum-dock-gitcode-repository",
+          "provider": "gitcode-repository",
+          "label": "GitCode 仓库",
+          "repository": "xuxiaowei-io/discourse-app-release",
+          "statsFrom": "2026-10-08",
+          "storeUrl": "https://gitcode.com/xuxiaowei-io/discourse-app-release"
         }
       ]
     }

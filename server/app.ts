@@ -33,6 +33,11 @@ import {
 import { defaultIncrementalWindow } from './huawei'
 import { syncListing } from './sync'
 import { buildGithubResponse, syncGithubListing } from './github'
+import { buildGitcodeResponse, syncGitcodeListing } from './gitcode'
+
+function isHuaweiListing(listing: AppConfig['listings'][number]): boolean {
+  return listing.provider === 'huawei-android' || listing.provider === 'huawei-harmony'
+}
 
 export interface EdgeContext {
   waitUntil?: (promise: Promise<unknown>) => void
@@ -127,7 +132,7 @@ async function handleStats(
   const app: AppConfig | undefined = findApp(appId, config)
   if (app === undefined) throw new AppError('app_not_found', '没有找到该 APP', 404)
   const kv = getKv(deps)
-  const datedListings = app.listings.filter((listing) => listing.provider !== 'github-releases')
+  const datedListings = app.listings.filter(isHuaweiListing)
   const snapshots = await Promise.all(datedListings.map((listing) => readSnapshot(kv, listing)))
   const now = deps.now?.() ?? new Date()
   const range = resolveQueryRange(
@@ -194,12 +199,26 @@ async function handleGithub(
   )
 }
 
+async function handleGitcode(
+  url: URL,
+  deps: EdgeDependencies,
+  config: AppsConfig,
+): Promise<Response> {
+  const appId = url.searchParams.get('app') ?? config.apps[0]?.id
+  if (appId === null || appId === undefined) {
+    throw new AppError('app_not_found', '没有可用的 APP 配置', 404)
+  }
+  return jsonResponse(
+    await buildGitcodeResponse(config, appId, getKv(deps), deps.now?.() ?? new Date()),
+  )
+}
+
 interface SyncRequest {
   appId?: string
   listingId?: string
   from?: string
   to?: string
-  dimension?: 'date' | 'model' | 'github'
+  dimension?: 'date' | 'model' | 'github' | 'gitcode'
   window?: string
 }
 
@@ -207,7 +226,7 @@ const MODEL_WINDOW_KEYS = new Set(['7d', '30d', '90d', '365d', 'all'])
 
 function parseSyncRequest(raw: string, config: AppsConfig): {
   targets: ReturnType<typeof listTargets>
-  dimension: 'date' | 'model' | 'github'
+  dimension: 'date' | 'model' | 'github' | 'gitcode'
   from?: string
   to?: string
   window?: string
@@ -238,19 +257,32 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
   const targets = listTargets(config, { ...(appId === undefined ? {} : { appId }), ...(listingId === undefined ? {} : { listingId }) })
   if (targets.length === 0) throw new AppError('nothing_to_sync', '没有匹配的渠道', 400)
 
-  const dimension: 'date' | 'model' | 'github' =
-    input.dimension === 'model' ? 'model' : input.dimension === 'github' ? 'github' : 'date'
+  const dimension: 'date' | 'model' | 'github' | 'gitcode' =
+    input.dimension === 'model'
+      ? 'model'
+      : input.dimension === 'github'
+        ? 'github'
+        : input.dimension === 'gitcode'
+          ? 'gitcode'
+          : 'date'
   if (
     input.dimension !== undefined &&
     input.dimension !== 'date' &&
     input.dimension !== 'model' &&
-    input.dimension !== 'github'
+    input.dimension !== 'github' &&
+    input.dimension !== 'gitcode'
   ) {
-    throw new AppError('invalid_dimension', 'dimension 只支持 date、model 或 github', 400)
+    throw new AppError('invalid_dimension', 'dimension 只支持 date、model、github 或 gitcode', 400)
   }
   if (dimension === 'github') {
     if (input.from !== undefined || input.to !== undefined || input.window !== undefined) {
       throw new AppError('invalid_body', 'GitHub 产物同步不接受 from/to/window，直接传 dimension=github 即可', 400)
+    }
+    return { targets, dimension }
+  }
+  if (dimension === 'gitcode') {
+    if (input.from !== undefined || input.to !== undefined || input.window !== undefined) {
+      throw new AppError('invalid_body', 'GitCode 同步不接受 from/to/window，直接传 dimension=gitcode 即可', 400)
     }
     return { targets, dimension }
   }
@@ -337,7 +369,7 @@ async function handleSync(
   const now = deps.now?.() ?? new Date()
   const parsed = parseSyncRequest(rawBody, config)
   const kv = getKv(deps)
-  const dateTargets = parsed.targets.filter(({ listing }) => listing.provider !== 'github-releases')
+  const dateTargets = parsed.targets.filter(({ listing }) => isHuaweiListing(listing))
 
   const runDateJobs = async () => {
     const results: Array<Record<string, unknown>> = []
@@ -473,6 +505,41 @@ async function handleSync(
     return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runGithubJobs() })
   }
 
+  if (parsed.dimension === 'gitcode') {
+    const gitcodeTargets = parsed.targets.filter(({ listing }) => listing.provider === 'gitcode-repository')
+    if (gitcodeTargets.length === 0) {
+      throw new AppError('unsupported_provider', 'GitCode 同步只支持 gitcode-repository 渠道', 400)
+    }
+    const jobs = gitcodeTargets.map(({ app, listing }) => ({
+      appId: app.id,
+      listingId: listing.id,
+      dimension: 'gitcode',
+    }))
+    const runGitcodeJobs = async () => {
+      const results: Array<Record<string, unknown>> = []
+      for (const { listing } of gitcodeTargets) {
+        try {
+          const result = await syncGitcodeListing({
+            listing,
+            kv,
+            now,
+            fetchImpl: deps.fetchImpl,
+          })
+          results.push({ ok: true, ...result })
+        } catch (error) {
+          const body = errorBody(error)
+          results.push({ ok: false, listingId: listing.id, code: body.code, message: body.message })
+        }
+      }
+      return results
+    }
+    if (deps.context?.waitUntil !== undefined) {
+      deps.context.waitUntil(runGitcodeJobs())
+      return jsonResponse({ accepted: true, startedAt: now.toISOString(), jobs }, 202)
+    }
+    return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runGitcodeJobs() })
+  }
+
   if (dateTargets.length === 0) {
     throw new AppError(
       'unsupported_provider',
@@ -514,6 +581,9 @@ export async function handleRequest(
     }
     if (request.method === 'GET' && url.pathname === '/api/github') {
       return await handleGithub(url, deps, config)
+    }
+    if (request.method === 'GET' && url.pathname === '/api/gitcode') {
+      return await handleGitcode(url, deps, config)
     }
     if (request.method === 'GET' && url.pathname === '/api/health') {
       return jsonResponse({ ok: true, time: (deps.now?.() ?? new Date()).toISOString() })

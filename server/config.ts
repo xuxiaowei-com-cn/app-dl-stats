@@ -13,7 +13,7 @@ import { HARMONY_REPORT_MIN_DATE, normalizeHuaweiAppId } from './huawei'
 
 const SAFE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const SAFE_CREDENTIAL = /^[a-z0-9][a-z0-9_-]{0,63}$/
-const PROVIDERS: ProviderId[] = ['huawei-android', 'huawei-harmony', 'github-releases']
+const PROVIDERS: ProviderId[] = ['huawei-android', 'huawei-harmony', 'github-releases', 'gitcode-repository']
 const GITHUB_REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
 function fail(message: string): never {
@@ -49,7 +49,7 @@ function validateListing(raw: unknown, expectedProvider?: ProviderId): ListingCo
     label: label.trim(),
     statsFrom,
   }
-  if (provider === 'github-releases') {
+  if (provider === 'github-releases' || provider === 'gitcode-repository') {
     if (typeof value.repository !== 'string' || !GITHUB_REPOSITORY.test(value.repository)) {
       fail(`listing ${id} 的 repository 必须是 owner/repo 格式`)
     }

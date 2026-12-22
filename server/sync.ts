@@ -47,7 +47,11 @@ export interface SyncResult {
 export function describeSyncError(error: unknown): { code: string; message: string } {
   if (error instanceof AppError) return { code: error.code, message: error.message }
   const named = error as { code?: unknown; message?: unknown; name?: unknown }
-  if (named?.name === 'HuaweiReportError' || named?.name === 'GithubReportError') {
+  if (
+    named?.name === 'HuaweiReportError' ||
+    named?.name === 'GithubReportError' ||
+    named?.name === 'GitcodeReportError'
+  ) {
     return {
       code: typeof named.code === 'string' ? named.code : 'huawei_report_error',
       message: typeof named.message === 'string' ? named.message.slice(0, 300) : '报表同步失败',

@@ -15,13 +15,14 @@ function showHelp(): void {
     '  --listing <listingId>     只同步一个渠道（可省略）',
     '  --from <YYYY-MM-DD>       日期同步开始日（UTC，含）；必须与 --to 同时给',
     '  --to <YYYY-MM-DD>         日期同步结束日（UTC，含）',
-    '  --dimension <date|model|github>  统计维度，默认 date',
+    '  --dimension <date|model|github|gitcode>  统计维度，默认 date',
     '  --window <周期>           机型维度：7d / 30d / 90d / 365d / all（默认 30d）',
     '  --no-wait                 接受 202 后立即返回，不等待后台完成（大范围回填时不要用）',
     '',
     '日期范围超过 180 天时会自动拆成 180 天以内逐段执行；每段等待上一段写完后继续。',
     '机型快照的区间由服务器按每日数据的最新日期计算；建议依次同步 7d、30d、90d、365d、all。',
     'GitHub 产物同步：--dimension github，不需要 from/to/window。',
+    'GitCode 仓库统计：--dimension gitcode，不需要 from/to/window。',
   ].join('\n'))
 }
 
@@ -58,15 +59,22 @@ if (secret === '') {
   console.error('缺少环境变量 SYNC_HMAC_SECRET')
   process.exit(2)
 }
-const dimension: 'date' | 'model' | 'github' =
-  values.dimension === 'model' ? 'model' : values.dimension === 'github' ? 'github' : 'date'
+const dimension: 'date' | 'model' | 'github' | 'gitcode' =
+  values.dimension === 'model'
+    ? 'model'
+    : values.dimension === 'github'
+      ? 'github'
+      : values.dimension === 'gitcode'
+        ? 'gitcode'
+        : 'date'
 if (
   values.dimension !== undefined &&
   values.dimension !== 'date' &&
   values.dimension !== 'model' &&
-  values.dimension !== 'github'
+  values.dimension !== 'github' &&
+  values.dimension !== 'gitcode'
 ) {
-  console.error('--dimension 只支持 date、model 或 github')
+  console.error('--dimension 只支持 date、model、github 或 gitcode')
   process.exit(2)
 }
 const noWait = values['no-wait'] === true
@@ -81,6 +89,10 @@ if (dimension === 'date' && values.window !== undefined) {
 }
 if (dimension === 'github' && (values.from !== undefined || values.to !== undefined || values.window !== undefined)) {
   console.error('GitHub 产物同步不接受 --from/--to/--window')
+  process.exit(2)
+}
+if (dimension === 'gitcode' && (values.from !== undefined || values.to !== undefined || values.window !== undefined)) {
+  console.error('GitCode 统计不接受 --from/--to/--window')
   process.exit(2)
 }
 
@@ -144,7 +156,7 @@ async function postSync(payload: Record<string, string>): Promise<ApiReply> {
 async function waitForCompletion(args: {
   appId: string
   listingId?: string
-  dimension: 'date' | 'model' | 'github'
+  dimension: 'date' | 'model' | 'github' | 'gitcode'
   startedAt: string
 }): Promise<void> {
   const intervalMs = 2000
@@ -156,7 +168,9 @@ async function waitForCompletion(args: {
       ? `/api/models?app=${encodeURIComponent(args.appId)}`
       : args.dimension === 'github'
         ? `/api/github?app=${encodeURIComponent(args.appId)}`
-        : `/api/stats?app=${encodeURIComponent(args.appId)}`
+        : args.dimension === 'gitcode'
+          ? `/api/gitcode?app=${encodeURIComponent(args.appId)}`
+          : `/api/stats?app=${encodeURIComponent(args.appId)}`
     let response: Response
     try { response = await fetch(`${base}${path}`) } catch { continue }
     if (!response.ok) continue
@@ -194,7 +208,7 @@ async function waitForCompletion(args: {
 }
 
 async function runOne(payload: Record<string, string>): Promise<void> {
-  console.log(`→ ${payload.listingId ?? payload.appId ?? '全部渠道'} ${payload.from ? `${payload.from} ~ ${payload.to}` : payload.window ?? (payload.dimension === 'github' ? '累计快照' : '增量')}`)
+  console.log(`→ ${payload.listingId ?? payload.appId ?? '全部渠道'} ${payload.from ? `${payload.from} ~ ${payload.to}` : payload.window ?? (payload.dimension === 'github' ? '累计快照' : payload.dimension === 'gitcode' ? '仓库下载' : '增量')}`)
   const reply = await postSync(payload)
   if (reply.accepted === true && !noWait) {
     if (reply.startedAt === undefined) throw new Error('同步入口响应缺少 startedAt，无法确认后台进度')
@@ -208,6 +222,13 @@ async function runOne(payload: Record<string, string>): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (dimension === 'gitcode') {
+    const payload: Record<string, string> = { dimension: 'gitcode' }
+    if (values.app !== undefined) payload.appId = values.app
+    if (values.listing !== undefined) payload.listingId = values.listing
+    await runOne(payload)
+    return
+  }
   if (dimension === 'github') {
     const payload: Record<string, string> = { dimension: 'github' }
     if (values.app !== undefined) payload.appId = values.app
