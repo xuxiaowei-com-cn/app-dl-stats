@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import DownloadChart from './components/DownloadChart.vue'
 import ModelStatsView from './components/ModelStatsView.vue'
 import GithubStatsView from './components/GithubStatsView.vue'
@@ -52,6 +52,12 @@ const presets: Array<{ value: Exclude<Preset, 'custom'>; label: string }> = [
 ]
 
 const currentApp = computed(() => meta.value?.apps.find((app) => app.id === selectedAppId.value) ?? null)
+const pageTitle = computed(() =>
+  currentApp.value === null
+    ? '下载簿 · 应用下载统计'
+    : `下载簿 · ${currentApp.value.name} · 应用下载统计`,
+)
+watch(pageTitle, (title) => { document.title = title }, { immediate: true })
 function isListingInDimension(listing: Pick<PublicListing, 'provider'>, dim: Dimension): boolean {
   if (dim === 'github') return listing.provider === 'github-releases'
   if (dim === 'gitcode') return listing.provider === 'gitcode-repository'
