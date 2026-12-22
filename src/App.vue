@@ -442,8 +442,22 @@ onMounted(() => { void initialize() })
         <div>
           <p class="eyebrow">APP DOWNLOAD INDEX <span class="eyebrow-dash">/</span> 官方报表汇总</p>
           <h1>
-            {{ currentApp?.name ?? '应用下载统计' }}
-            <span v-if="currentApp?.englishName" class="h1-en">{{ currentApp.englishName }}</span>
+            <a
+              v-if="currentApp?.website"
+              class="title-link"
+              :href="currentApp.website"
+              :aria-label="`访问${currentApp.name}官网`"
+              title="访问官网"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ currentApp.name }}
+              <span v-if="currentApp.englishName" class="h1-en">{{ currentApp.englishName }}</span>
+            </a>
+            <template v-else>
+              {{ currentApp?.name ?? '应用下载统计' }}
+              <span v-if="currentApp?.englishName" class="h1-en">{{ currentApp.englishName }}</span>
+            </template>
           </h1>
           <p class="intro-sub">
             {{ currentApp?.description ?? '应用商店官方下载报表' }}
