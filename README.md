@@ -296,6 +296,8 @@ pnpm sync:trigger -- --listing forum-dock-gitcode-repository --dimension gitcode
 
 页面接口是只读的，不能从页面触发需要凭证的同步。同步接口的 HMAC 密钥必须只放在调度器的秘密变量里。
 
+站点浏览器图标来自 `discourse-app-7/docs/assets/app-icon-512-small.png`，由 `public/` 下的 16 / 32 / 180 / 192 / 512 图标、ICO 和 `site.webmanifest` 提供。
+
 ## 部署到 ESA Functions & Pages
 
 以下命令需要已登录有 ESA Functions & Pages 权限的阿里云账号：
