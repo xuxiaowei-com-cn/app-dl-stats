@@ -9,6 +9,7 @@ import { syncListing, describeSyncError } from '../server/sync'
 import { rangeOfSnapshot, readSnapshot } from '../server/store'
 import { syncGithubListing } from '../server/github'
 import { syncGitcodeListing } from '../server/gitcode'
+import { resolveCommentCredential, syncCommentsListing } from '../server/comments'
 import { FileKV } from './lib/file-kv'
 import { createLocalCredentialResolver } from './lib/local-credentials'
 
@@ -20,6 +21,7 @@ interface Options {
   models: boolean
   github: boolean
   gitcode: boolean
+  comments: boolean
   help: boolean
 }
 
@@ -36,10 +38,12 @@ function showHelp(): void {
     '  --models             同时同步鸿蒙机型快照（近 7 / 30 / 90 / 365 天、全部）',
     '  --github             同步 GitHub Releases 产物累计下载（可选 GITHUB_TOKEN 提高限流额度）',
     '  --gitcode            同步 GitCode 仓库下载每日统计',
+    '  --comments           同步华为安卓 / 鸿蒙应用市场评论',
     '  --help               显示帮助',
     '',
     '凭证：设置 HUAWEI_SERVICE_ACCOUNT_FILE 指向华为服务账号 private.json，',
     '或按渠道凭证引用设置 HUAWEI_CREDENTIAL_<名称> 为 private.json 的 JSON 内容。',
+    '评论使用独立的 commentCredential，对应 HUAWEI_COMMENT_CREDENTIAL_<名称> JSON。',
   ].join('\n'))
 }
 
@@ -55,6 +59,7 @@ function parseCliOptions(): Options {
       models: { type: 'boolean', default: false },
       github: { type: 'boolean', default: false },
       gitcode: { type: 'boolean', default: false },
+      comments: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
     allowPositionals: false,
@@ -65,6 +70,7 @@ function parseCliOptions(): Options {
     models: values.models ?? false,
     github: values.github ?? false,
     gitcode: values.gitcode ?? false,
+    comments: values.comments ?? false,
     help: values.help ?? false,
   }
 }
@@ -174,6 +180,28 @@ async function main(): Promise<number> {
         } catch (error) {
           failures += 1
           console.error(`同步 ${listing.id} 失败：${rangeLimitError(error)}`)
+        }
+      }
+    }
+  }
+
+  if (options.comments) {
+    console.log('\n华为评论')
+    for (const app of APPS_CONFIG.apps) {
+      for (const listing of app.listings) {
+        if (listing.provider !== 'huawei-android' && listing.provider !== 'huawei-harmony') continue
+        try {
+          const credential = resolveCommentCredential(process.env, listing.commentCredential)
+          const result = await syncCommentsListing({
+            listing,
+            kv,
+            credential,
+            now,
+          })
+          console.log(`  ${listing.id}: ${result.comments} 条评论，${result.pages} 页`)
+        } catch (error) {
+          failures += 1
+          console.error(`同步 ${listing.id} 评论失败：${rangeLimitError(error)}`)
         }
       }
     }

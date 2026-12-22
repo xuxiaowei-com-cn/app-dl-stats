@@ -4,6 +4,7 @@ import DashboardView from './DashboardView.vue'
 const routes: RouteRecordRaw[] = [
   { path: '/', alias: '/daily', name: 'date', component: DashboardView, meta: { dimension: 'date' } },
   { path: '/models', name: 'model', component: DashboardView, meta: { dimension: 'model' } },
+  { path: '/comments', name: 'comments', component: DashboardView, meta: { dimension: 'comments' } },
   { path: '/github', name: 'github', component: DashboardView, meta: { dimension: 'github' } },
   { path: '/gitcode', name: 'gitcode', component: DashboardView, meta: { dimension: 'gitcode' } },
   {

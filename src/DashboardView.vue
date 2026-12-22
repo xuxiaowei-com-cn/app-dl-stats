@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DownloadChart from './components/DownloadChart.vue'
 import ModelStatsView from './components/ModelStatsView.vue'
+import CommentsView from './components/CommentsView.vue'
 import GithubStatsView from './components/GithubStatsView.vue'
 import GitcodeStatsView from './components/GitcodeStatsView.vue'
 import type { ApiErrorBody, ListingStats, MetaResponse, PublicApp, PublicListing, StatsResponse } from '../shared/types'
@@ -36,6 +37,9 @@ const granularityMode = ref<GranularityMode>('auto')
 const dimension = ref<Dimension>('date')
 const modelView = ref<InstanceType<typeof ModelStatsView> | null>(null)
 const modelsLoading = ref(false)
+const commentsView = ref<InstanceType<typeof CommentsView> | null>(null)
+const commentsLoading = ref(false)
+const commentsLastSuccessAt = ref<string | null>(null)
 const githubView = ref<InstanceType<typeof GithubStatsView> | null>(null)
 const githubLoading = ref(false)
 const githubLastSuccessAt = ref<string | null>(null)
@@ -63,6 +67,7 @@ const presets: Array<{ value: PeriodKey; label: string }> = [
 const dimensionOptions: Array<{ value: Dimension; label: string }> = [
   { value: 'date', label: '按日趋势' },
   { value: 'model', label: '按机型' },
+  { value: 'comments', label: '评论' },
   { value: 'github', label: 'GitHub 产物' },
   { value: 'gitcode', label: 'GitCode' },
 ]
@@ -132,6 +137,7 @@ const lastSuccessAt = computed(() => allSyncValues.value.at(-1) ?? null)
 const headerLastSuccessAt = computed(() => {
   if (dimension.value === 'github') return githubLastSuccessAt.value
   if (dimension.value === 'gitcode') return gitcodeLastSuccessAt.value
+  if (dimension.value === 'comments') return commentsLastSuccessAt.value
   return lastSuccessAt.value
 })
 const syncIssues = computed(() => {
@@ -324,10 +330,8 @@ function channelsForDimension(next: Dimension): string[] {
   if (next === dimension.value) {
     return selectedListingIds.value.filter((id) => eligible.includes(id))
   }
-  if (
-    (dimension.value === 'date' || dimension.value === 'model') &&
-    (next === 'date' || next === 'model')
-  ) {
+  const huaweiPeriodViews: Dimension[] = ['date', 'model', 'comments']
+  if (huaweiPeriodViews.includes(dimension.value) && huaweiPeriodViews.includes(next)) {
     return selectedListingIds.value.filter((id) => eligible.includes(id))
   }
   return eligible
@@ -337,9 +341,9 @@ function dimensionHref(next: Dimension): string {
   let period: PeriodKey | 'custom' | undefined
   let from: string | undefined
   let to: string | undefined
-  if (next === 'date' || next === 'model') {
+  if (next === 'date' || next === 'model' || next === 'comments') {
     if (preset.value === 'custom') {
-      if (next === 'date' && stats.value !== null) {
+      if ((next === 'date' || next === 'comments') && stats.value !== null) {
         period = 'custom'
         from = stats.value.range.from
         to = stats.value.range.to
@@ -400,15 +404,17 @@ async function initialize(): Promise<void> {
     selectedAppId.value = app.id
     selectedListingIds.value = resolveRouteChannels(app, nextDimension, routeState.channels)
     modelsLoading.value = false
+    commentsLoading.value = false
+    commentsLastSuccessAt.value = null
     githubLoading.value = false
     githubLastSuccessAt.value = null
     gitcodeLoading.value = false
     gitcodeLastSuccessAt.value = null
 
-    const customRange = nextDimension === 'date'
+    const customRange = nextDimension === 'date' || nextDimension === 'comments'
       ? routeCustomRange(app, routeState.from, routeState.to)
       : null
-    const supportsPeriod = nextDimension === 'date' || nextDimension === 'model'
+    const supportsPeriod = nextDimension === 'date' || nextDimension === 'model' || nextDimension === 'comments'
     const requestedPeriod = isPeriodKey(routeState.period) ? routeState.period : '30d'
     const targetPeriod = supportsPeriod ? requestedPeriod : '30d'
     preset.value = customRange !== null ? 'custom' : targetPeriod
@@ -490,6 +496,8 @@ async function refreshCurrentView(): Promise<void> {
     await githubView.value?.refresh()
   } else if (dimension.value === 'gitcode') {
     await gitcodeView.value?.refresh()
+  } else if (dimension.value === 'comments') {
+    await commentsView.value?.refresh()
   } else {
     await refreshStats()
   }
@@ -502,6 +510,7 @@ function setDimension(next: Dimension): void {
   selectedListingIds.value = channels
   if (next === 'github') githubLastSuccessAt.value = null
   if (next === 'gitcode') gitcodeLastSuccessAt.value = null
+  if (next === 'comments') commentsLastSuccessAt.value = null
   void writeUrl('push')
 }
 
@@ -521,6 +530,8 @@ async function handleAppChange(event: Event): Promise<void> {
   granularityMode.value = 'auto'
   dimension.value = 'date'
   modelsLoading.value = false
+  commentsLoading.value = false
+  commentsLastSuccessAt.value = null
   githubLoading.value = false
   githubLastSuccessAt.value = null
   gitcodeLoading.value = false
@@ -626,7 +637,7 @@ onMounted(() => { void initialize() })
           <p class="intro-sub">
             {{ currentApp?.description ?? '应用商店官方下载报表' }}
             <span class="dot-sep">·</span>
-            仅展示汇总数据
+            仅展示官方公开数据
             <template v-if="currentApp?.website">
               <span class="dot-sep">·</span>
               <a class="official-link" :href="currentApp.website" target="_blank" rel="noopener noreferrer">官网 ↗</a>
@@ -681,7 +692,7 @@ onMounted(() => { void initialize() })
                 >{{ item.label }}</a>
               </div>
             </div>
-            <div v-if="dimension === 'date'" class="field field-range">
+            <div v-if="dimension === 'date' || dimension === 'comments'" class="field field-range">
               <span class="field-label">日期范围 <em>UTC</em></span>
               <div class="preset-group" role="group" aria-label="快捷日期范围">
                 <button
@@ -702,11 +713,11 @@ onMounted(() => { void initialize() })
             <button
               class="refresh-button"
               type="button"
-              :disabled="loading || (dimension === 'model' && modelsLoading) || (dimension === 'github' && githubLoading) || (dimension === 'gitcode' && gitcodeLoading)"
+              :disabled="loading || (dimension === 'model' && modelsLoading) || (dimension === 'comments' && commentsLoading) || (dimension === 'github' && githubLoading) || (dimension === 'gitcode' && gitcodeLoading)"
               @click="refreshCurrentView"
             >
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6.3M20 4v7h-7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
-              {{ (loading || modelsLoading || githubLoading || gitcodeLoading) ? '读取中' : '刷新显示' }}
+              {{ (loading || modelsLoading || commentsLoading || githubLoading || gitcodeLoading) ? '读取中' : '刷新显示' }}
             </button>
           </div>
 
@@ -729,7 +740,7 @@ onMounted(() => { void initialize() })
                 <button v-if="selectedListingIds.length < sourceOptions.length" type="button" class="text-button" @click="selectAllListings">全选</button>
               </div>
             </div>
-            <form v-if="dimension === 'date'" class="custom-range" @submit.prevent="applyCustomRange">
+            <form v-if="dimension === 'date' || dimension === 'comments'" class="custom-range" @submit.prevent="applyCustomRange">
               <span class="field-label">自选</span>
               <label class="date-input">
                 <span class="sr-only">开始日期（UTC）</span>
@@ -746,10 +757,10 @@ onMounted(() => { void initialize() })
             <span v-else-if="dimension === 'github'" class="dimension-hint">GitHub 累计数不按日期过滤</span>
             <span v-else class="dimension-hint">GitCode 使用官方返回的统计日期</span>
           </div>
-          <p v-if="rangeError && dimension === 'date'" class="field-error" role="alert">{{ rangeError }}</p>
+          <p v-if="rangeError && (dimension === 'date' || dimension === 'comments')" class="field-error" role="alert">{{ rangeError }}</p>
         </section>
 
-        <div v-if="loadError && dimension === 'date'" class="alert-banner" role="alert">
+        <div v-if="loadError && (dimension === 'date' || dimension === 'comments')" class="alert-banner" role="alert">
           <strong>这次筛选没有加载成功</strong>
           <span>{{ loadError }}。页面仍显示上一次成功读取的数据。</span>
           <button type="button" class="alert-link" @click="refreshStats">重试</button>
@@ -953,6 +964,15 @@ onMounted(() => { void initialize() })
           @loading="modelsLoading = $event"
           @period="handleModelPeriod"
         />
+        <CommentsView
+          v-else-if="dimension === 'comments'"
+          ref="commentsView"
+          :app-id="selectedAppId"
+          :selected-listing-ids="selectedListingIds"
+          :range="stats.range"
+          @loading="commentsLoading = $event"
+          @sync="commentsLastSuccessAt = $event"
+        />
         <GithubStatsView
           v-else-if="dimension === 'github'"
           ref="githubView"
@@ -975,7 +995,7 @@ onMounted(() => { void initialize() })
     <footer class="page-footer">
       <span>下载簿 · APP DOWNLOAD LEDGER</span>
       <span class="footer-meta">
-        <span>仅展示聚合数据 · 不采集用户级信息</span>
+        <span>仅展示官方公开数据 · 不采集访问者信息</span>
         <span class="footer-sep" aria-hidden="true">·</span>
         <a
           class="footer-link"

@@ -34,6 +34,12 @@ import { defaultIncrementalWindow } from './huawei'
 import { syncListing } from './sync'
 import { buildGithubResponse, syncGithubListing } from './github'
 import { buildGitcodeResponse, syncGitcodeListing } from './gitcode'
+import {
+  buildCommentsResponse,
+  resolveCommentCredential,
+  syncCommentsListing,
+  type HuaweiCommentCredential,
+} from './comments'
 
 function isHuaweiListing(listing: AppConfig['listings'][number]): boolean {
   return listing.provider === 'huawei-android' || listing.provider === 'huawei-harmony'
@@ -213,12 +219,26 @@ async function handleGitcode(
   )
 }
 
+async function handleComments(
+  url: URL,
+  deps: EdgeDependencies,
+  config: AppsConfig,
+): Promise<Response> {
+  const appId = url.searchParams.get('app') ?? config.apps[0]?.id
+  if (appId === null || appId === undefined) {
+    throw new AppError('app_not_found', '没有可用的 APP 配置', 404)
+  }
+  return jsonResponse(
+    await buildCommentsResponse(config, appId, getKv(deps), deps.now?.() ?? new Date()),
+  )
+}
+
 interface SyncRequest {
   appId?: string
   listingId?: string
   from?: string
   to?: string
-  dimension?: 'date' | 'model' | 'github' | 'gitcode'
+  dimension?: 'date' | 'model' | 'comments' | 'github' | 'gitcode'
   window?: string
 }
 
@@ -226,7 +246,7 @@ const MODEL_WINDOW_KEYS = new Set(['7d', '30d', '90d', '365d', 'all'])
 
 function parseSyncRequest(raw: string, config: AppsConfig): {
   targets: ReturnType<typeof listTargets>
-  dimension: 'date' | 'model' | 'github' | 'gitcode'
+  dimension: 'date' | 'model' | 'comments' | 'github' | 'gitcode'
   from?: string
   to?: string
   window?: string
@@ -257,9 +277,11 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
   const targets = listTargets(config, { ...(appId === undefined ? {} : { appId }), ...(listingId === undefined ? {} : { listingId }) })
   if (targets.length === 0) throw new AppError('nothing_to_sync', '没有匹配的渠道', 400)
 
-  const dimension: 'date' | 'model' | 'github' | 'gitcode' =
+  const dimension: 'date' | 'model' | 'comments' | 'github' | 'gitcode' =
     input.dimension === 'model'
       ? 'model'
+      : input.dimension === 'comments'
+        ? 'comments'
       : input.dimension === 'github'
         ? 'github'
         : input.dimension === 'gitcode'
@@ -269,10 +291,11 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
     input.dimension !== undefined &&
     input.dimension !== 'date' &&
     input.dimension !== 'model' &&
+    input.dimension !== 'comments' &&
     input.dimension !== 'github' &&
     input.dimension !== 'gitcode'
   ) {
-    throw new AppError('invalid_dimension', 'dimension 只支持 date、model、github 或 gitcode', 400)
+    throw new AppError('invalid_dimension', 'dimension 只支持 date、model、comments、github 或 gitcode', 400)
   }
   if (dimension === 'github') {
     if (input.from !== undefined || input.to !== undefined || input.window !== undefined) {
@@ -283,6 +306,12 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
   if (dimension === 'gitcode') {
     if (input.from !== undefined || input.to !== undefined || input.window !== undefined) {
       throw new AppError('invalid_body', 'GitCode 同步不接受 from/to/window，直接传 dimension=gitcode 即可', 400)
+    }
+    return { targets, dimension }
+  }
+  if (dimension === 'comments') {
+    if (input.from !== undefined || input.to !== undefined || input.window !== undefined) {
+      throw new AppError('invalid_body', '评论同步不接受 from/to/window，直接传 dimension=comments 即可', 400)
     }
     return { targets, dimension }
   }
@@ -469,6 +498,46 @@ async function handleSync(
     return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runModelJobs() })
   }
 
+  if (parsed.dimension === 'comments') {
+    const commentTargets = parsed.targets.filter(({ listing }) => isHuaweiListing(listing))
+    if (commentTargets.length === 0) {
+      throw new AppError('unsupported_provider', '评论同步只支持华为安卓或华为鸿蒙渠道', 400)
+    }
+    const credentials = new Map<string, HuaweiCommentCredential>()
+    for (const { listing } of commentTargets) {
+      credentials.set(listing.id, resolveCommentCredential(deps.env, listing.commentCredential))
+    }
+    const jobs = commentTargets.map(({ app, listing }) => ({
+      appId: app.id,
+      listingId: listing.id,
+      dimension: 'comments',
+    }))
+    const runCommentJobs = async () => {
+      const results: Array<Record<string, unknown>> = []
+      for (const { listing } of commentTargets) {
+        try {
+          const result = await syncCommentsListing({
+            listing,
+            kv,
+            credential: credentials.get(listing.id) as HuaweiCommentCredential,
+            now,
+            fetchImpl: deps.fetchImpl,
+          })
+          results.push({ ok: true, ...result })
+        } catch (error) {
+          const body = errorBody(error)
+          results.push({ ok: false, listingId: listing.id, code: body.code, message: body.message })
+        }
+      }
+      return results
+    }
+    if (deps.context?.waitUntil !== undefined) {
+      deps.context.waitUntil(runCommentJobs())
+      return jsonResponse({ accepted: true, startedAt: now.toISOString(), jobs }, 202)
+    }
+    return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runCommentJobs() })
+  }
+
   if (parsed.dimension === 'github') {
     const githubTargets = parsed.targets.filter(({ listing }) => listing.provider === 'github-releases')
     if (githubTargets.length === 0) {
@@ -584,6 +653,9 @@ export async function handleRequest(
     }
     if (request.method === 'GET' && url.pathname === '/api/gitcode') {
       return await handleGitcode(url, deps, config)
+    }
+    if (request.method === 'GET' && url.pathname === '/api/comments') {
+      return await handleComments(url, deps, config)
     }
     if (request.method === 'GET' && url.pathname === '/api/health') {
       return jsonResponse({ ok: true, time: (deps.now?.() ?? new Date()).toISOString() })

@@ -8,14 +8,16 @@ import {
 } from '../src/lib/url-state'
 
 describe('页面 URL 状态', () => {
-  it('四个统计维度映到独立路径', () => {
+  it('五个统计维度映到独立路径', () => {
     expect(dimensionFromPathname('/')).toBe('date')
     expect(dimensionFromPathname('/models')).toBe('model')
+    expect(dimensionFromPathname('/comments')).toBe('comments')
     expect(dimensionFromPathname('/github')).toBe('github')
     expect(dimensionFromPathname('/gitcode')).toBe('gitcode')
     expect(dimensionFromPathname('/models/')).toBe('model')
     expect(dimensionFromPathname('/daily')).toBe('date')
     expect(pathForDimension('date')).toBe('/')
+    expect(pathForDimension('comments')).toBe('/comments')
   })
 
   it('默认应用、默认周期和全部渠道不写进 URL', () => {
@@ -28,6 +30,10 @@ describe('页面 URL 状态', () => {
       dimension: 'model', appId: 'forum-dock', defaultAppId: 'forum-dock',
       period: '30d', channels, defaultChannels: channels,
     })).toBe('/models')
+    expect(buildCanonicalRouteUrl({
+      dimension: 'comments', appId: 'forum-dock', defaultAppId: 'forum-dock',
+      period: '30d', channels, defaultChannels: channels,
+    })).toBe('/comments')
     expect(buildCanonicalRouteUrl({
       dimension: 'github', appId: 'forum-dock', defaultAppId: 'forum-dock',
       channels: ['forum-dock-github-releases'], defaultChannels: ['forum-dock-github-releases'],
@@ -106,5 +112,16 @@ describe('页面 URL 状态', () => {
       appId: 'forum-dock',
       channels: ['forum-dock-gitcode-repository'],
     })).toBe('/gitcode?app=forum-dock&channels=forum-dock-gitcode-repository')
+  })
+
+  it('评论路由支持周期筛选和自定义日期', () => {
+    expect(buildCanonicalRouteUrl({
+      dimension: 'comments', appId: 'forum-dock', defaultAppId: 'forum-dock',
+      period: '7d', channels: ['forum-dock-huawei-android'], defaultChannels: ['forum-dock-huawei-android'],
+    })).toBe('/comments?period=7d')
+    expect(buildRouteUrl({
+      dimension: 'comments', appId: 'forum-dock', period: 'custom',
+      from: '2026-11-22', to: '2026-12-21', channels: [],
+    })).toBe('/comments?app=forum-dock&from=2026-11-22&to=2026-12-21&channels=')
   })
 })

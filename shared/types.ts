@@ -6,6 +6,8 @@ export interface ListingConfig {
   label: string
   appId?: string
   credential?: string
+  /** 华为 Comments API 的独立 API 客户端凭据引用。 */
+  commentCredential?: string
   /** GitHub Releases 渠道的仓库，格式 owner/repo。 */
   repository?: string
   storeUrl?: string
@@ -277,6 +279,55 @@ export interface GitcodeResponse {
   generatedAt: string
   app: PublicApp
   listings: GitcodeListingStats[]
+}
+
+export interface CommentReply {
+  content: string
+  replyTime: number | null
+  toReplyId?: string
+  countryCode?: string
+  language?: string
+}
+
+export interface HuaweiComment {
+  id: string
+  content: string
+  rating: number
+  likes: number
+  version: string
+  phoneType: string
+  countryCode: string
+  dateline: number
+  auditState: string | number | null
+  replyCount: number
+  replies: CommentReply[]
+}
+
+export interface CommentSnapshot {
+  schemaVersion: 1
+  listingId: string
+  comments: Record<string, HuaweiComment>
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+}
+
+export interface CommentListingStats extends PublicListing {
+  comments: HuaweiComment[]
+  totalComments: number
+  averageRating: number | null
+  ratingDistribution: Array<{ rating: number; count: number }>
+  repliedComments: number
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+}
+
+export interface CommentsResponse {
+  schemaVersion: 1
+  generatedAt: string
+  app: PublicApp
+  listings: CommentListingStats[]
 }
 
 export interface ApiErrorBody {

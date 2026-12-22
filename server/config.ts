@@ -50,6 +50,9 @@ function validateListing(raw: unknown, expectedProvider?: ProviderId): ListingCo
     statsFrom,
   }
   if (provider === 'github-releases' || provider === 'gitcode-repository') {
+    if (value.commentCredential !== undefined) {
+      fail(`listing ${id} 不是华为渠道，不能配置 commentCredential`)
+    }
     if (typeof value.repository !== 'string' || !GITHUB_REPOSITORY.test(value.repository)) {
       fail(`listing ${id} 的 repository 必须是 owner/repo 格式`)
     }
@@ -63,6 +66,12 @@ function validateListing(raw: unknown, expectedProvider?: ProviderId): ListingCo
     }
     result.appId = normalizeHuaweiAppId(appId) as string
     result.credential = credential
+    if (value.commentCredential !== undefined) {
+      if (typeof value.commentCredential !== 'string' || !SAFE_CREDENTIAL.test(value.commentCredential)) {
+        fail(`listing ${id} 的 commentCredential 引用格式无效`)
+      }
+      result.commentCredential = value.commentCredential
+    }
   }
   if (value.storeUrl !== undefined) {
     if (typeof value.storeUrl !== 'string' || !/^https?:\/\//.test(value.storeUrl)) {
@@ -169,6 +178,14 @@ export function credentialEnvName(reference: string): string {
     throw new Error('凭证引用名称无效')
   }
   return `HUAWEI_CREDENTIAL_${reference.toUpperCase().replaceAll('-', '_')}`
+}
+
+/** 评论 API 客户端凭据引用 → ESA 加密函数变量的键名。 */
+export function commentCredentialEnvName(reference: string): string {
+  if (!SAFE_CREDENTIAL.test(reference)) {
+    throw new Error('评论凭证引用名称无效')
+  }
+  return `HUAWEI_COMMENT_CREDENTIAL_${reference.toUpperCase().replaceAll('-', '_')}`
 }
 
 export function safeId(value: string): string {

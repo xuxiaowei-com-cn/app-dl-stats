@@ -9,12 +9,13 @@
 - ECharts 折线图：总下载、新下载、更新下载，缺失日期断线；
 - 页面顶部和渠道卡片显示**最后成功同步日期**（北京时间），另有失败状态；
 - 华为鸿蒙按机型统计：近 7 / 30 / 90 / 365 天、全部已同步；
+- 华为安卓、华为鸿蒙应用市场评论：评分分布、评论内容、开发者回复与日期筛选；
 - GitHub Releases 产物下载：按仓库、Release、产物展示累计下载次数，可按平台筛选；
 - GitCode 仓库下载：按日展示官方仓库下载使用量、累计量与历史趋势；
 - 受 HMAC 保护的同步入口、历史回填和定时任务调用脚本；
 - 公开的只读统计 API，密钥不会下发到浏览器。
 
-> 已接入华为安卓、华为鸿蒙、GitHub Releases 和 GitCode 仓库；iOS、Google Play 等后续通过适配器增加。
+> 已接入华为安卓、华为鸿蒙、华为应用市场评论、GitHub Releases 和 GitCode 仓库；iOS、Google Play 等后续通过适配器增加。
 
 ## 页面 URL
 
@@ -24,13 +25,14 @@
 | --- | --- |
 | 按日趋势 | `/` |
 | 按机型 | `/models` |
+| 评论 | `/comments` |
 | GitHub 产物 | `/github` |
 | GitCode | `/gitcode` |
 
 - `app=<应用 ID>`，例如 `forum-dock`。
-- `period=7d|30d|90d|365d|all`，用于按日趋势和按机型。
+- `period=7d|30d|90d|365d|all`，用于按日趋势、按机型和评论。
 - `channels=<渠道 ID>,<渠道 ID>`，例如 `forum-dock-huawei-android,forum-dock-huawei-harmony`；全不选可用空值 `channels=` 表示。
-- 自定义按日区间使用 `from` / `to`，与 `period` 互斥。
+- 自定义日期区间使用 `from` / `to`，与 `period` 互斥；按日趋势和评论支持自定义区间。
 
 默认状态不写进 URL：默认应用、近 30 天、当前视图全选渠道都不带参数。例如：
 
@@ -38,6 +40,7 @@
 按日趋势（默认）：https://app.xuxiaowei.com.cn/
 按机型、近 90 天、仅华为鸿蒙：
 https://app.xuxiaowei.com.cn/models?period=90d&channels=forum-dock-huawei-harmony
+华为应用市场评论：https://app.xuxiaowei.com.cn/comments
 GitHub 产物：https://app.xuxiaowei.com.cn/github
 GitCode：https://app.xuxiaowei.com.cn/gitcode
 ```
@@ -47,6 +50,8 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 ![按日下载趋势和最后同步日期](docs/dashboard.png)
 
 ![华为鸿蒙机型分布](docs/models.png)
+
+![华为应用市场评论](docs/comments.png)
 
 ![GitHub Releases 产物下载](docs/github.png)
 
@@ -59,6 +64,7 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 | 来源 | AppGallery Connect Reports API。华为安卓 `.../v1/appDownloadExport/{appId}`；华为鸿蒙 `.../v1/harmony/appDownloadAnalysisExport/{appId}` |
 | GitHub 来源 | `GET /repos/{owner}/{repo}/releases` 返回的 `assets[].download_count`；包含正常与预发布版本，排除草稿 |
 | GitCode 来源 | `GET /api/v5/repos/{owner}/{repo}/download_statistics` 返回的 `today_dl_cnt` / `total_dl_cnt` |
+| 评论来源 | 华为 AppGallery Comments API；安卓 `/api/reviews/v1/manage/dev/reviews`，鸿蒙 `/api/marketing-api/v2/reviews/manage/dev/reviews` |
 | 主指标 | 下载成功次数 = 新下载成功次数 + 更新下载成功次数 |
 | 不是 | 去重用户数、设备数、安装量、DAU |
 | 日期 | 保留华为返回的 UTC 自然日；页面中的“最后成功同步”时间按北京时间显示 |
@@ -126,6 +132,27 @@ GitCode 官方口径是**仓库级下载使用量**：包含 Clone、Pull、zip 
 
 该接口当前可匿名调用，不需要凭证；如后续受限再配置访问 Token。
 
+### 华为应用市场评论
+
+页面新增「评论」统计维度，分别调用华为 Comments API 的安卓和鸿蒙版本，展示：
+
+- 当前 UTC 日期范围内的评论数、平均评分和评分分布；
+- 评论内容、评分、版本、机型、国家/地区、点赞数；
+- 开发者回复内容与回复时间；
+- 可按评分筛选，也可搜索评论内容、版本或机型；支持切换日期范围和渠道。
+
+评论使用**独立的 API 客户端凭据**，不与下载报表的华为服务账号共用：
+
+- 配置引用写在华为渠道的 `listings[].commentCredential`，例如 `huawei-comment-main`；
+- 对应环境变量是 `HUAWEI_COMMENT_CREDENTIAL_HUAWEI_COMMENT_MAIN`，值为 API 客户端 JSON：`{"client_id":"…","client_secret":"…"}`；
+- Comments API 只支持 API 客户端方式；`comments` 相关接口还依赖 Marketing API 白名单权限。如果返回错误码 `20770002`，需要先申请开通 Marketing API；
+- 评论同步从该渠道的 `statsFrom` 开始到当前时间，按 150 天拆分（低于华为 6 个月的限制），每次拉取 100 条并自动翻页；有开发者回复的评论会再读取回复详情；
+- 当前只同步中国区（`CN`）评论。评论时间按 UTC 展示和筛选，与页面日期范围一致。
+
+评论快照单独保存在 KV 的 `dlstats_v1_<listingId>_comments`，不并入下载次数，也不参与按日统计。
+
+页面上的平均评分和评分分布按当前日期范围内的评论样本计算，不是应用市场官方总评分；评论数也不等同于安装量。
+
 ## 结构
 
 ```text
@@ -134,6 +161,7 @@ ESA Pages（dist/）
         ├─ GET  /api/meta
         ├─ GET  /api/stats
         ├─ GET  /api/models
+        ├─ GET  /api/comments
         ├─ GET  /api/github
         ├─ GET  /api/gitcode
         ├─ GET  /api/health
@@ -206,6 +234,7 @@ pnpm dev:local
 - `listings[].provider` 也可以为 `gitcode-repository`；同样填写 `repository`（`owner/repo`），不填 `appId` / `credential`；
 - `listings[].appId`：AppGallery Connect 的 appId（纯数字或控制台展示的 `C` 前缀数字）；不是 Android 包名；
 - `listings[].credential`：凭证引用，例如 `huawei-main`；
+- `listings[].commentCredential`：可选的评论 API 客户端凭据引用，例如 `huawei-comment-main`；只能配置在华为渠道，且与下载报表的 `credential` 相互独立；
 - `listings[].statsFrom`：**必填**，该 APP 在该商店渠道的起始统计日期（UTC，含当日），例如 `2026-10-08`。早于它不回填、不展示；请求、日期选择和机型窗口都会受它约束。华为鸿蒙不允许早于报表实际可用的 `2024-08-30`；
 - `listings[].storeUrl`：可选；
 - `apps[].englishName` / `description` / `website` / `statisticsNote`：可选展示字段；`statisticsNote` 是显示在标题下方的应用级统计说明。
@@ -223,11 +252,14 @@ pnpm dev:local
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
 | `HUAWEI_CREDENTIAL_HUAWEI_MAIN` | 是 | 华为服务账号 `private.json` 的完整 JSON 内容。`huawei-main` 映射到这个名称；换成别的引用时把结尾改成大写下划线 |
+| `HUAWEI_COMMENT_CREDENTIAL_HUAWEI_COMMENT_MAIN` | 启用评论时必填 | 华为 Comments API 客户端凭据 JSON：`{"client_id":"…","client_secret":"…"}`。`huawei-comment-main` 映射到这个名称；这是 API 客户端，不是下载报表的服务账号 |
 | `SYNC_HMAC_SECRET` | 是 | 调用 `/internal/sync` 的独立 HMAC 密钥，不要与华为私钥相同 |
 | `GITHUB_TOKEN` | 否，建议 | GitHub Token，仅用于提高 GitHub API 限流额度；细粒度只读 `Contents` 即可 |
 | `KV_NAMESPACE` | 否 | 默认 `app-dl-stats`；ESA 控制台里实际创建的 KV 命名空间名称 |
 
 `private.json` 至少提供 `key_id`、`sub_account`、`private_key`。这里用服务账号 PS256 JWT；具体报表权限在 AGC 中按最小权限给，参考项目建议的报表权限角色是「运营」。
+
+评论凭据在 AppGallery Connect 的 API 客户端中创建（注意不是服务账号凭证）；角色「运营」即可读取评论。Comments API 另需开通 Marketing API 权限，否则会返回 `20770002`。
 
 **本机脚本**也识别 `HUAWEI_SERVICE_ACCOUNT_FILE`（`private.json` 路径），或与线上同名的变量。密钥只在函数/脚本进程内使用；不会进入公开 API、KV、日志或错误消息。同步失败的公开状态只保留通用错误说明，不保存 token、签名 fileURL。
 
@@ -285,6 +317,17 @@ GitCode 仓库下载同步请求体：
 - 超过 365 天的范围自动拆分，保存 `today_dl_cnt`（每日新增）和 `total_dl_cnt`（截至当天累计）；
 - 官方接口当前可匿名访问；GitCode 页面上的实时“下载使用量”和 API 的完整统计日可能有时间差。
 
+华为评论同步请求体：
+
+```json
+{ "listingId": "forum-dock-huawei-android", "dimension": "comments" }
+```
+
+- 不接受 `from`、`to`、`window`；服务器从该渠道 `statsFrom` 到当前时间同步，按 150 天拆分；
+- 安卓、鸿蒙渠道分别调用各自 Comments API；读取评论列表并分页，包含开发者回复的评论会读取详情；
+- 需要该渠道配置 `commentCredential`，并存在对应的 `HUAWEI_COMMENT_CREDENTIAL_<名称>` JSON 变量；
+- 评论快照独立存储，不会改变华为下载报表数据。
+
 ### 本机/CI 触发脚本
 
 需要 Node.js 和本项目代码；只把 `SYNC_HMAC_SECRET` 放进环境变量，不放进命令行。
@@ -309,9 +352,13 @@ pnpm sync:trigger -- --listing forum-dock-github-releases --dimension github
 
 # GitCode 仓库下载按日统计
 pnpm sync:trigger -- --listing forum-dock-gitcode-repository --dimension gitcode
+
+# 华为应用市场评论（安卓和鸿蒙各同步一次）
+pnpm sync:trigger -- --listing forum-dock-huawei-android --dimension comments
+pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension comments
 ```
 
-脚本收到 `202` 后会轮询 `/api/stats`、`/api/models`、`/api/github` 或 `/api/gitcode` 的 `lastAttemptAt` 直到确认任务写入 KV（或看到错误）。`--no-wait` 只接收 `202` 就返回，此时不会自动拆大区间。
+脚本收到 `202` 后会轮询 `/api/stats`、`/api/models`、`/api/comments`、`/api/github` 或 `/api/gitcode` 的 `lastAttemptAt` 直到确认任务写入 KV（或看到错误）。`--no-wait` 只接收 `202` 就返回，此时不会自动拆大区间。
 
 ### 定时任务
 
@@ -322,6 +369,7 @@ pnpm sync:trigger -- --listing forum-dock-gitcode-repository --dimension gitcode
 3. 鸿蒙机型快照逐个调用 `7d`、`30d`、`90d`、`365d`、`all`，不要并行调用同一渠道的多个窗口。
 4. 每天额外调用一次 GitHub 产物同步（`--dimension github --listing forum-dock-github-releases`），以保存新的累计快照；该调用会消耗 1 次 GitHub API 请求（仓库超过 100 个 Release 时每页 1 次）。
 5. 每天额外调用一次 GitCode 仓库下载同步（`--dimension gitcode --listing forum-dock-gitcode-repository`），保存当日新增和累计；官方日期更新后执行即可。
+6. 每天额外调用一次评论同步（`--dimension comments --app forum-dock`），同时更新两个华为渠道的评论快照。
 
 页面接口是只读的，不能从页面触发需要凭证的同步。同步接口的 HMAC 密钥必须只放在调度器的秘密变量里。
 
@@ -345,6 +393,8 @@ pnpm build
    pnpm exec esa-cli secret put HUAWEI_CREDENTIAL_HUAWEI_MAIN -e production --stdin < /path/to/private.json
    openssl rand -hex 32 > .local/sync-secret
    pnpm exec esa-cli secret put SYNC_HMAC_SECRET -e production --stdin < .local/sync-secret
+   # 评论 API 客户端凭据（JSON 需包含 client_id、client_secret）
+   pnpm exec esa-cli secret put HUAWEI_COMMENT_CREDENTIAL_HUAWEI_COMMENT_MAIN -e production --stdin < /path/to/huawei-comment-client.json
    # 可选但建议：细粒度只读 Contents 的 GitHub Token
    printf '%s' "$GITHUB_TOKEN" | pnpm exec esa-cli secret put GITHUB_TOKEN -e production --stdin
    ```
@@ -369,6 +419,7 @@ pnpm build
    done
    pnpm sync:trigger -- --listing forum-dock-github-releases --dimension github
    pnpm sync:trigger -- --listing forum-dock-gitcode-repository --dimension gitcode
+   pnpm sync:trigger -- --app forum-dock --dimension comments
    ```
 
 首次日期回填是每 180 天一段，等上一段写入后再继续，避免覆盖并发写入。KV 传播最长约 300 秒；完成一段后页面可能短暂不显示新数据，刷新即可看到。
@@ -389,12 +440,13 @@ pnpm build
 | GET | `/api/meta` | 应用、渠道（不含 appId、凭证引用、私钥、storeUrl 以外无敏感信息） |
 | GET | `/api/stats?app=forum-dock&from=YYYY-MM-DD&to=YYYY-MM-DD` | 按日明细和渠道合计；无 `from/to` 时默认最近 30 天，以最新有数据日期为终点 |
 | GET | `/api/models?app=forum-dock` | 机型快照，包括不支持机型维度的安卓渠道（`supported:false`） |
+| GET | `/api/comments?app=forum-dock` | 华为安卓/鸿蒙评论快照、评分分布与同步状态；不含评论凭据引用 |
 | GET | `/api/github?app=forum-dock` | GitHub Release、产物累计下载和累计快照记录 |
 | GET | `/api/gitcode?app=forum-dock` | GitCode 仓库每日下载使用量、累计量和同步状态 |
 | GET | `/api/health` | 运行状态和服务器时间，不访问 KV |
 | POST | `/internal/sync` | HMAC 保护的同步入口；见上 |
 
-`StatsResponse` 中每个渠道带 `lastAttemptAt`、`lastSuccessAt`、`lastError`；页面顶部的“最后成功同步”按当前视图取对应渠道的 `lastSuccessAt` 最大值，以北京时间显示。华为渠道卡片显示各自的最后成功同步时间，GitHub 和 GitCode 视图也分别显示最后同步时间。
+`StatsResponse` 中每个渠道带 `lastAttemptAt`、`lastSuccessAt`、`lastError`；页面顶部的“最后成功同步”按当前视图取对应渠道的 `lastSuccessAt` 最大值，以北京时间显示。华为渠道卡片显示各自的最后成功同步时间，评论、GitHub 和 GitCode 视图也分别显示最后同步时间。
 
 ## 测试
 
@@ -404,7 +456,7 @@ pnpm typecheck
 pnpm build
 ```
 
-测试不调用外部服务（GitHub、GitCode 都通过模拟响应覆盖，包括分页、日期范围拆分、失败保留和 API 路由）。真实华为接口的只读联调用上面 `local:seed` 完成，密钥只来自环境变量。已验证 2024-08-30 至 2026-12-21 的华为安卓/鸿蒙接口、鸿蒙机型 5 个窗口，以及机型合计与同区间按日合计一致。
+测试不调用外部服务（评论、GitHub、GitCode 都通过模拟响应覆盖，包括分页、日期范围拆分、失败保留和 API 路由）。真实华为接口的只读联调用上面 `local:seed` 完成，密钥只来自环境变量。已验证 2024-08-30 至 2026-12-21 的华为安卓/鸿蒙接口、鸿蒙机型 5 个窗口、华为评论两套接口，以及机型合计与同区间按日合计一致。
 
 ### 验证边界
 
