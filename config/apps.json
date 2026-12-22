@@ -4,7 +4,7 @@
       "id": "forum-dock",
       "name": "论坛坞",
       "englishName": "ForumDock",
-      "description": "专注论坛阅读的原生客户端",
+      "description": "《论坛坞》是一个 Discourse 论坛 APP，可以添加多个 Discourse 论坛域名与账号，不是浏览器套壳。",
       "website": "https://www.xuxiaowei.com.cn",
       "statisticsNote": "应用统计数据来源于应用商店及 Git 仓库下载，APP 内不存在遥测功能。",
       "listings": [

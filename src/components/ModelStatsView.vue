@@ -2,13 +2,18 @@
 import { computed, ref, watch } from 'vue'
 import type { ApiErrorBody, DeviceModelRow, ModelsResponse, PublicDeviceSnapshot } from '../../shared/types'
 import { inclusiveDays } from '../../shared/dates'
+import { isPeriodKey, type PeriodKey } from '../lib/url-state'
 
 const props = defineProps<{
   appId: string
   selectedListingIds: string[]
+  period: PeriodKey
 }>()
 
-const emit = defineEmits<{ loading: [value: boolean] }>()
+const emit = defineEmits<{
+  loading: [value: boolean]
+  period: [value: PeriodKey]
+}>()
 
 interface WindowOption {
   key: string
@@ -28,7 +33,6 @@ const WINDOW_ORDER = ['7d', '30d', '90d', '365d', 'all']
 const data = ref<ModelsResponse | null>(null)
 const loading = ref(false)
 const errorMessage = ref('')
-const selectedWindowKey = ref('')
 let sequence = 0
 
 const supportedSelected = computed(() => {
@@ -59,6 +63,15 @@ const windows = computed<WindowOption[]>(() => {
       return (leftOrder === -1 ? 99 : leftOrder) - (rightOrder === -1 ? 99 : rightOrder)
     })
 })
+
+const selectedWindowKey = computed<PeriodKey | ''>(() => {
+  if (windows.value.some((item) => item.key === props.period)) return props.period
+  const fallback = windows.value.find((item) => item.key === '30d')?.key ?? windows.value[0]?.key ?? ''
+  return isPeriodKey(fallback) ? fallback : ''
+})
+watch(selectedWindowKey, (key) => {
+  if (key !== '' && key !== props.period) emit('period', key)
+}, { immediate: true })
 
 const activeSnapshots = computed<ActiveSnapshot[]>(() => {
   const first = supportedSelected.value[0]?.snapshots.find(
@@ -182,20 +195,11 @@ async function loadModels(): Promise<void> {
   }
 }
 
-function chooseWindow(): void {
-  if (windows.value.length === 0) {
-    selectedWindowKey.value = ''
-    return
-  }
-  if (windows.value.some((item) => item.key === selectedWindowKey.value)) return
-  selectedWindowKey.value =
-    windows.value.find((item) => item.key === '30d')?.key ??
-    windows.value[0]?.key ??
-    ''
-}
-
-watch(windows, chooseWindow, { immediate: true })
 watch(() => props.appId, () => { void loadModels() }, { immediate: true })
+
+function selectWindow(key: string): void {
+  if (isPeriodKey(key)) emit('period', key)
+}
 
 defineExpose({ refresh: loadModels })
 </script>
@@ -231,7 +235,7 @@ defineExpose({ refresh: loadModels })
               class="preset-button"
               :class="{ active: selectedWindowKey === window.key }"
               :aria-pressed="selectedWindowKey === window.key"
-              @click="selectedWindowKey = window.key"
+              @click="selectWindow(window.key)"
             >{{ window.label }}</button>
           </div>
         </div>

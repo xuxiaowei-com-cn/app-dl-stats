@@ -174,7 +174,7 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
 .preset-button.active { background: var(--ink); color: var(--paper); }
 .preset-button:disabled { opacity: 0.33; }
 .dimension-group { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 9px; background: #e8ebe4; }
-.dimension-button { padding: 6px 12px; border-radius: 7px; font-size: 11px; white-space: nowrap; }
+.dimension-button { display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 7px; font-size: 11px; white-space: nowrap; text-decoration: none; }
 .dimension-button.active { background: var(--paper-elev); box-shadow: 0 1px 4px rgba(28, 47, 34, 0.12); color: var(--ink); font-weight: 600; }
 .dimension-hint { max-width: 225px; align-self: flex-end; padding-bottom: 2px; color: var(--muted); font-size: 10px; line-height: 1.65; }
 .refresh-button { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink-soft); font-size: 11px; white-space: nowrap; }

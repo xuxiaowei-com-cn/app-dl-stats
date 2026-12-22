@@ -16,6 +16,34 @@
 
 > 已接入华为安卓、华为鸿蒙、GitHub Releases 和 GitCode 仓库；iOS、Google Play 等后续通过适配器增加。
 
+## 页面 URL
+
+前端使用 `vue-router`，统计维度对应独立路径；应用、周期、渠道使用 query 参数：
+
+| 维度 | 路径 |
+| --- | --- |
+| 按日趋势 | `/` |
+| 按机型 | `/models` |
+| GitHub 产物 | `/github` |
+| GitCode | `/gitcode` |
+
+- `app=<应用 ID>`，例如 `forum-dock`。
+- `period=7d|30d|90d|365d|all`，用于按日趋势和按机型。
+- `channels=<渠道 ID>,<渠道 ID>`，例如 `forum-dock-huawei-android,forum-dock-huawei-harmony`；全不选可用空值 `channels=` 表示。
+- 自定义按日区间使用 `from` / `to`，与 `period` 互斥。
+
+默认状态不写进 URL：默认应用、近 30 天、当前视图全选渠道都不带参数。例如：
+
+```text
+按日趋势（默认）：https://app.xuxiaowei.com.cn/
+按机型、近 90 天、仅华为鸿蒙：
+https://app.xuxiaowei.com.cn/models?period=90d&channels=forum-dock-huawei-harmony
+GitHub 产物：https://app.xuxiaowei.com.cn/github
+GitCode：https://app.xuxiaowei.com.cn/gitcode
+```
+
+页面刷新、复制链接和浏览器前进后退都会恢复对应状态；`/daily` 是 `/` 的别名，未知路径回到默认按日趋势。GitHub / GitCode 视图不带 `period`。
+
 ![按日下载趋势和最后同步日期](docs/dashboard.png)
 
 ![华为鸿蒙机型分布](docs/models.png)

@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildCanonicalRouteUrl,
+  buildRouteUrl,
+  dimensionFromPathname,
+  pathForDimension,
+  readRouteState,
+} from '../src/lib/url-state'
+
+describe('页面 URL 状态', () => {
+  it('四个统计维度映到独立路径', () => {
+    expect(dimensionFromPathname('/')).toBe('date')
+    expect(dimensionFromPathname('/models')).toBe('model')
+    expect(dimensionFromPathname('/github')).toBe('github')
+    expect(dimensionFromPathname('/gitcode')).toBe('gitcode')
+    expect(dimensionFromPathname('/models/')).toBe('model')
+    expect(dimensionFromPathname('/daily')).toBe('date')
+    expect(pathForDimension('date')).toBe('/')
+  })
+
+  it('默认应用、默认周期和全部渠道不写进 URL', () => {
+    const channels = ['forum-dock-huawei-android', 'forum-dock-huawei-harmony']
+    expect(buildCanonicalRouteUrl({
+      dimension: 'date', appId: 'forum-dock', defaultAppId: 'forum-dock',
+      period: '30d', channels, defaultChannels: channels,
+    })).toBe('/')
+    expect(buildCanonicalRouteUrl({
+      dimension: 'model', appId: 'forum-dock', defaultAppId: 'forum-dock',
+      period: '30d', channels, defaultChannels: channels,
+    })).toBe('/models')
+    expect(buildCanonicalRouteUrl({
+      dimension: 'github', appId: 'forum-dock', defaultAppId: 'forum-dock',
+      channels: ['forum-dock-github-releases'], defaultChannels: ['forum-dock-github-releases'],
+    })).toBe('/github')
+  })
+
+  it('只记录修改过的周期、渠道和应用', () => {
+    const channels = ['forum-dock-huawei-android', 'forum-dock-huawei-harmony']
+    expect(buildCanonicalRouteUrl({
+      dimension: 'date', appId: 'forum-dock', defaultAppId: 'forum-dock',
+      period: '7d', channels, defaultChannels: channels,
+    })).toBe('/?period=7d')
+    expect(buildCanonicalRouteUrl({
+      dimension: 'date', appId: 'forum-dock', defaultAppId: 'forum-dock',
+      period: '30d', channels: ['forum-dock-huawei-harmony'], defaultChannels: channels,
+    })).toBe('/?channels=forum-dock-huawei-harmony')
+    expect(buildCanonicalRouteUrl({
+      dimension: 'date', appId: 'another-app', defaultAppId: 'forum-dock',
+      period: '30d', channels, defaultChannels: channels,
+    })).toBe('/?app=another-app')
+  })
+
+  it('读取应用、周期和渠道参数', () => {
+    const route = readRouteState(
+      'https://app.xuxiaowei.com.cn/models?app=forum-dock&period=7d&channels=forum-dock-huawei-android,forum-dock-huawei-harmony',
+    )
+    expect(route).toMatchObject({
+      app: 'forum-dock',
+      dimension: 'model',
+      period: '7d',
+    })
+    expect(route.channels).toEqual(['forum-dock-huawei-android', 'forum-dock-huawei-harmony'])
+  })
+
+  it('区分未提供渠道和全不选，非法周期视为未提供', () => {
+    expect(readRouteState('https://example.test/').channels).toBeNull()
+    expect(readRouteState('https://example.test/?channels=').channels).toEqual([])
+    expect(readRouteState('https://example.test/?period=2w').period).toBeNull()
+  })
+
+  it('生成规范 URL，渠道保留配置顺序并编码逗号', () => {
+    expect(buildRouteUrl({
+      dimension: 'date',
+      appId: 'forum-dock',
+      period: '30d',
+      channels: ['forum-dock-huawei-android', 'forum-dock-huawei-harmony'],
+    })).toBe('/?app=forum-dock&period=30d&channels=forum-dock-huawei-android,forum-dock-huawei-harmony')
+    expect(buildRouteUrl({
+      dimension: 'model',
+      appId: 'forum-dock',
+      period: '365d',
+      channels: ['forum-dock-huawei-harmony'],
+    })).toBe('/models?app=forum-dock&period=365d&channels=forum-dock-huawei-harmony')
+  })
+
+  it('自定义日期使用 from/to，与 period 互斥', () => {
+    expect(buildRouteUrl({
+      dimension: 'date',
+      appId: 'forum-dock',
+      period: 'custom',
+      from: '2026-11-22',
+      to: '2026-12-21',
+      channels: [],
+    })).toBe('/?app=forum-dock&from=2026-11-22&to=2026-12-21&channels=')
+  })
+
+  it('GitHub / GitCode 路由不带周期参数', () => {
+    expect(buildRouteUrl({
+      dimension: 'github',
+      appId: 'forum-dock',
+      period: '7d',
+      channels: ['forum-dock-github-releases'],
+    })).toBe('/github?app=forum-dock&channels=forum-dock-github-releases')
+    expect(buildRouteUrl({
+      dimension: 'gitcode',
+      appId: 'forum-dock',
+      channels: ['forum-dock-gitcode-repository'],
+    })).toBe('/gitcode?app=forum-dock&channels=forum-dock-gitcode-repository')
+  })
+})

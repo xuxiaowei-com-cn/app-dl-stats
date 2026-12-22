@@ -1,0 +1,18 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import DashboardView from './DashboardView.vue'
+
+const routes: RouteRecordRaw[] = [
+  { path: '/', alias: '/daily', name: 'date', component: DashboardView, meta: { dimension: 'date' } },
+  { path: '/models', name: 'model', component: DashboardView, meta: { dimension: 'model' } },
+  { path: '/github', name: 'github', component: DashboardView, meta: { dimension: 'github' } },
+  { path: '/gitcode', name: 'gitcode', component: DashboardView, meta: { dimension: 'gitcode' } },
+  {
+    path: '/:pathMatch(.*)*',
+    redirect: (to) => ({ path: '/', query: to.query }),
+  },
+]
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes,
+})
