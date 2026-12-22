@@ -143,25 +143,25 @@ describe('看板 API', () => {
     await writeSnapshot(kv, android, {
       schemaVersion: 1, listingId: android.id,
       days: {
-        '2026-10-07': { date: '2026-10-07', newDownloads: 100, updateDownloads: 0, totalDownloads: 100 },
-        '2026-10-08': { date: '2026-10-08', newDownloads: 2, updateDownloads: 3, totalDownloads: 5 },
+        '2026-10-31': { date: '2026-10-31', newDownloads: 100, updateDownloads: 0, totalDownloads: 100 },
+        '2026-11-01': { date: '2026-11-01', newDownloads: 2, updateDownloads: 3, totalDownloads: 5 },
       },
       lastAttemptAt: NOW.toISOString(), lastSuccessAt: NOW.toISOString(),
-      lastRange: { from: '2026-10-07', to: '2026-10-08' }, lastError: null, updatedAt: NOW.toISOString(),
+      lastRange: { from: '2026-10-31', to: '2026-11-01' }, lastError: null, updatedAt: NOW.toISOString(),
     })
     const good = await handleRequest(
-      new Request('https://example.test/api/stats?app=forum-dock&from=2026-10-08&to=2026-10-08'),
+      new Request('https://example.test/api/stats?app=forum-dock&from=2026-11-01&to=2026-11-01'),
       { env: {}, kv },
     )
     expect(good.status).toBe(200)
     const body = await good.json() as {
       listings: Array<{ statsFrom: string; totals: { totalDownloads: number }; days: unknown[] }>
     }
-    expect(body.listings[0]?.statsFrom).toBe('2026-10-08')
+    expect(body.listings[0]?.statsFrom).toBe('2026-11-01')
     expect(body.listings[0]?.days).toHaveLength(1)
     expect(body.listings[0]?.totals.totalDownloads).toBe(5)
     const bad = await handleRequest(
-      new Request('https://example.test/api/stats?app=forum-dock&from=2026-10-07&to=2026-10-08'),
+      new Request('https://example.test/api/stats?app=forum-dock&from=2026-10-31&to=2026-11-01'),
       { env: {}, kv },
     )
     expect(bad.status).toBe(400)

@@ -883,7 +883,7 @@ onMounted(() => { void initialize() })
           <p class="eyebrow">NO DATA YET</p>
           <h2>还没有导入报表数据</h2>
           <p>先通过受保护的同步入口拉取华为官方报表。第一次建议导入完整历史，再开启每日增量同步。</p>
-          <code>pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2026-10-08 --to 2026-12-21</code>
+          <code>pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2026-11-01 --to 2026-12-21</code>
         </div>
 
         <template v-else-if="dimension === 'date'">

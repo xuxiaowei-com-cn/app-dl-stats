@@ -78,7 +78,7 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 | 日期 | 华为按 UTC 自然日；Google Play 按太平洋时间（PT）；页面中的“最后成功同步”时间按北京时间显示 |
 | 缺失 | 未返回的日期是未知，不当作 0。只有报表明确返回的 0 才显示 0 |
 | 重复下载 | 华为口径下，卸载后重新下载会再计一次 |
-| 历史 | 鸿蒙 2024-08-30 之前的数据会返回全 0 行，这类历史无效，代码拒绝该区间。当前配置中两个华为渠道的统计起点为 2026-10-08，Google Play 为 2026-11-01 |
+| 历史 | 鸿蒙 2024-08-30 之前的数据会返回全 0 行，这类历史无效，代码拒绝该区间。当前配置中，华为安卓、华为鸿蒙和 Google Play 的统计起点为 2026-11-01，GitHub Releases 和 GitCode 为 2026-10-08 |
 | 更新 | 同步使用按日期覆盖。重复同步同一日期不会累加；历史数据会随每次查询被最新报表修订 |
 
 ### 机型 / 设备
@@ -263,7 +263,7 @@ pnpm test
 
 ```bash
 export HUAWEI_SERVICE_ACCOUNT_FILE=/path/to/private.json
-pnpm local:seed -- --from 2026-10-08 --to 2026-12-21
+pnpm local:seed -- --from 2026-11-01 --to 2026-12-21
 pnpm local:seed -- --models
 ```
 
@@ -299,7 +299,7 @@ pnpm dev:local
 - `listings[].packageName`：Google Play 的 Android 包名，例如 `io.xuxiaowei.android`；
 - `listings[].reportBucket`：Google Play Console 报表所在的 Cloud Storage 桶，例如 `pubsite_prod_5347494684247700783`；
 - `listings[].commentCredential`：可选的评论 API 客户端凭据引用，例如 `huawei-comment-main`；只能配置在华为渠道，且与下载报表的 `credential` 相互独立；
-- `listings[].statsFrom`：**必填**，该 APP 在该商店渠道的起始统计日期（UTC，含当日），例如 `2026-10-08`。早于它不回填、不展示；请求、日期选择和机型窗口都会受它约束。华为鸿蒙不允许早于报表实际可用的 `2024-08-30`；
+- `listings[].statsFrom`：**必填**，该 APP 在该商店渠道的起始统计日期（UTC，含当日），例如 `2026-11-01`。早于它不回填、不展示；请求、日期选择和机型窗口都会受它约束。华为鸿蒙不允许早于报表实际可用的 `2024-08-30`；
 - `listings[].storeUrl`：可选；
 - `apps[].englishName` / `description` / `website` / `statisticsNote`：可选展示字段；`statisticsNote` 是显示在标题下方的应用级统计说明。
 
@@ -307,7 +307,7 @@ pnpm dev:local
 
 渠道级详细数据与机型统计的刷新方式不同：改完配置后运行 `pnpm build` 并重新部署。
 
-当前配置中，应用内部 ID 为 `forum-dock`，华为安卓、华为鸿蒙、GitHub Releases 和 GitCode 的 `statsFrom` 均为 `2026-10-08`，Google Play 为 `2026-11-01`。如需把某商店从某天开始纳入统计，修改对应 listing 的 `statsFrom` 后重新部署并重新同步；KV 里更早的旧行会被 API 过滤，不会出现在看板和统计里。历史回填脚本首次也会从该日期开始。同步成功时也会清理华为渠道早于 `statsFrom` 的旧按日行；GitHub 的累计值不能按起始日切割，`statsFrom` 只用于过滤观测日期；GitCode 和 Google Play 则按日期过滤每日统计。
+当前配置中，应用内部 ID 为 `forum-dock`，华为安卓、华为鸿蒙和 Google Play 的 `statsFrom` 均为 `2026-11-01`，GitHub Releases 和 GitCode 为 `2026-10-08`。如需把某商店从某天开始纳入统计，修改对应 listing 的 `statsFrom` 后重新部署并重新同步；KV 里更早的旧行会被 API 过滤，不会出现在看板和统计里。历史回填脚本首次也会从该日期开始。同步成功时也会清理华为渠道早于 `statsFrom` 的旧按日行；GitHub 的累计值不能按起始日切割，`statsFrom` 只用于过滤观测日期；GitCode 和 Google Play 则按日期过滤每日统计。
 
 ## 密钥和函数变量
 
@@ -419,7 +419,7 @@ pnpm sync:trigger -- --listing forum-dock-huawei-android
 pnpm sync:trigger -- --listing forum-dock-huawei-harmony
 
 # 日期回填：自动拆 ≤180 天，逐段等待完成
-pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2026-10-08 --to 2026-12-21
+pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2026-11-01 --to 2026-12-21
 
 # 鸿蒙机型快照：先有按日数据，再逐个窗口执行
 pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension model --window 30d
@@ -496,8 +496,8 @@ pnpm build
    ```bash
    export STATS_BASE_URL=https://你的域名
    export SYNC_HMAC_SECRET="$(cat .local/sync-secret)"
-   pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2026-10-08 --to 2026-12-21
-   pnpm sync:trigger -- --listing forum-dock-huawei-harmony --from 2026-10-08 --to 2026-12-21
+   pnpm sync:trigger -- --listing forum-dock-huawei-android --from 2026-11-01 --to 2026-12-21
+   pnpm sync:trigger -- --listing forum-dock-huawei-harmony --from 2026-11-01 --to 2026-12-21
    for w in 7d 30d 90d 365d all; do
      pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension model --window "$w"
    done
