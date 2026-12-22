@@ -11,6 +11,9 @@ import type { ListingConfig } from '../../shared/types'
 export function createLocalCredentialResolver(env: NodeJS.ProcessEnv): (listing: ListingConfig) => HuaweiServiceAccount {
   const genericFile = env.HUAWEI_SERVICE_ACCOUNT_FILE
   return (listing) => {
+    if (listing.credential === undefined) {
+      throw new Error(`渠道 ${listing.id} 没有配置华为 credential 引用`)
+    }
     const envName = credentialEnvName(listing.credential)
     const inline = env[envName]
     if (inline !== undefined && inline !== '') return parseHuaweiServiceAccount(inline)

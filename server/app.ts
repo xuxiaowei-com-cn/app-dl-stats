@@ -32,6 +32,7 @@ import {
 } from './device-store'
 import { defaultIncrementalWindow } from './huawei'
 import { syncListing } from './sync'
+import { buildGithubResponse, syncGithubListing } from './github'
 
 export interface EdgeContext {
   waitUntil?: (promise: Promise<unknown>) => void
@@ -96,6 +97,19 @@ function resolveHuaweiCredential(
   }
 }
 
+function resolveHuaweiCredentialForListing(
+  env: Record<string, string | undefined>,
+  listing: AppConfig['listings'][number],
+): HuaweiServiceAccount {
+  if (listing.provider === 'github-releases') {
+    throw new AppError('unsupported_provider', '该渠道不是华为渠道', 400)
+  }
+  if (listing.credential === undefined) {
+    throw new AppError('credential_not_configured', '华为服务账号凭证未配置', 503)
+  }
+  return resolveHuaweiCredential(env, listing.credential)
+}
+
 async function handleMeta(config: AppsConfig): Promise<Response> {
   const meta: MetaResponse = buildMetaResponse(config)
   return jsonResponse(meta)
@@ -113,16 +127,17 @@ async function handleStats(
   const app: AppConfig | undefined = findApp(appId, config)
   if (app === undefined) throw new AppError('app_not_found', '没有找到该 APP', 404)
   const kv = getKv(deps)
-  const snapshots = await Promise.all(app.listings.map((listing) => readSnapshot(kv, listing)))
+  const datedListings = app.listings.filter((listing) => listing.provider !== 'github-releases')
+  const snapshots = await Promise.all(datedListings.map((listing) => readSnapshot(kv, listing)))
   const now = deps.now?.() ?? new Date()
   const range = resolveQueryRange(
-    app.listings,
+    datedListings,
     snapshots,
     url.searchParams.get('from'),
     url.searchParams.get('to'),
     now,
   )
-  const listings = app.listings.map((listing, index) =>
+  const listings = datedListings.map((listing, index) =>
     listingStatsFromSnapshot(listing, snapshots[index] as (typeof snapshots)[number], range),
   )
   let earliest: string | null = null
@@ -165,12 +180,26 @@ async function handleModels(
   return jsonResponse(response)
 }
 
+async function handleGithub(
+  url: URL,
+  deps: EdgeDependencies,
+  config: AppsConfig,
+): Promise<Response> {
+  const appId = url.searchParams.get('app') ?? config.apps[0]?.id
+  if (appId === null || appId === undefined) {
+    throw new AppError('app_not_found', '没有可用的 APP 配置', 404)
+  }
+  return jsonResponse(
+    await buildGithubResponse(config, appId, getKv(deps), deps.now?.() ?? new Date()),
+  )
+}
+
 interface SyncRequest {
   appId?: string
   listingId?: string
   from?: string
   to?: string
-  dimension?: 'date' | 'model'
+  dimension?: 'date' | 'model' | 'github'
   window?: string
 }
 
@@ -178,7 +207,7 @@ const MODEL_WINDOW_KEYS = new Set(['7d', '30d', '90d', '365d', 'all'])
 
 function parseSyncRequest(raw: string, config: AppsConfig): {
   targets: ReturnType<typeof listTargets>
-  dimension: 'date' | 'model'
+  dimension: 'date' | 'model' | 'github'
   from?: string
   to?: string
   window?: string
@@ -209,9 +238,21 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
   const targets = listTargets(config, { ...(appId === undefined ? {} : { appId }), ...(listingId === undefined ? {} : { listingId }) })
   if (targets.length === 0) throw new AppError('nothing_to_sync', '没有匹配的渠道', 400)
 
-  const dimension = input.dimension === 'model' ? 'model' : 'date'
-  if (input.dimension !== undefined && input.dimension !== 'date' && input.dimension !== 'model') {
-    throw new AppError('invalid_dimension', 'dimension 只支持 date 或 model', 400)
+  const dimension: 'date' | 'model' | 'github' =
+    input.dimension === 'model' ? 'model' : input.dimension === 'github' ? 'github' : 'date'
+  if (
+    input.dimension !== undefined &&
+    input.dimension !== 'date' &&
+    input.dimension !== 'model' &&
+    input.dimension !== 'github'
+  ) {
+    throw new AppError('invalid_dimension', 'dimension 只支持 date、model 或 github', 400)
+  }
+  if (dimension === 'github') {
+    if (input.from !== undefined || input.to !== undefined || input.window !== undefined) {
+      throw new AppError('invalid_body', 'GitHub 产物同步不接受 from/to/window，直接传 dimension=github 即可', 400)
+    }
+    return { targets, dimension }
   }
   if (dimension === 'model') {
     if (input.from !== undefined || input.to !== undefined) {
@@ -296,10 +337,11 @@ async function handleSync(
   const now = deps.now?.() ?? new Date()
   const parsed = parseSyncRequest(rawBody, config)
   const kv = getKv(deps)
+  const dateTargets = parsed.targets.filter(({ listing }) => listing.provider !== 'github-releases')
 
   const runDateJobs = async () => {
     const results: Array<Record<string, unknown>> = []
-    for (const { listing } of parsed.targets) {
+    for (const { listing } of dateTargets) {
       try {
         const result = await syncListing({
           listing,
@@ -308,7 +350,7 @@ async function handleSync(
           from: parsed.from ?? null,
           to: parsed.to ?? null,
           fetchImpl: deps.fetchImpl,
-          resolveCredential: (item) => resolveHuaweiCredential(deps.env, item.credential),
+          resolveCredential: (item) => resolveHuaweiCredentialForListing(deps.env, item),
         })
         results.push({ ok: true, ...result })
       } catch (error) {
@@ -371,7 +413,7 @@ async function handleSync(
             to: plan.window.to,
             now,
             fetchImpl: deps.fetchImpl,
-            resolveCredential: (item) => resolveHuaweiCredential(deps.env, item.credential),
+            resolveCredential: (item) => resolveHuaweiCredentialForListing(deps.env, item),
           })
           results.push({
             ok: true, listingId: plan.listingId, dimension: 'model',
@@ -395,10 +437,53 @@ async function handleSync(
     return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runModelJobs() })
   }
 
+  if (parsed.dimension === 'github') {
+    const githubTargets = parsed.targets.filter(({ listing }) => listing.provider === 'github-releases')
+    if (githubTargets.length === 0) {
+      throw new AppError('unsupported_provider', 'GitHub 同步只支持 github-releases 渠道', 400)
+    }
+    const jobs = githubTargets.map(({ app, listing }) => ({
+      appId: app.id,
+      listingId: listing.id,
+      dimension: 'github',
+    }))
+    const runGithubJobs = async () => {
+      const results: Array<Record<string, unknown>> = []
+      for (const { listing } of githubTargets) {
+        try {
+          const result = await syncGithubListing({
+            listing,
+            kv,
+            now,
+            token: deps.env.GITHUB_TOKEN,
+            fetchImpl: deps.fetchImpl,
+          })
+          results.push({ ok: true, ...result })
+        } catch (error) {
+          const body = errorBody(error)
+          results.push({ ok: false, listingId: listing.id, code: body.code, message: body.message })
+        }
+      }
+      return results
+    }
+    if (deps.context?.waitUntil !== undefined) {
+      deps.context.waitUntil(runGithubJobs())
+      return jsonResponse({ accepted: true, startedAt: now.toISOString(), jobs }, 202)
+    }
+    return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runGithubJobs() })
+  }
+
+  if (dateTargets.length === 0) {
+    throw new AppError(
+      'unsupported_provider',
+      '按日同步只支持华为渠道；GitHub Releases 请传 dimension=github',
+      400,
+    )
+  }
   const range = parsed.from !== undefined
     ? { from: parsed.from, to: parsed.to as string }
     : defaultIncrementalWindow(now)
-  const jobs = parsed.targets.map(({ app, listing }) => ({
+  const jobs = dateTargets.map(({ app, listing }) => ({
     appId: app.id,
     listingId: listing.id,
     dimension: 'date',
@@ -426,6 +511,9 @@ export async function handleRequest(
     }
     if (request.method === 'GET' && url.pathname === '/api/models') {
       return await handleModels(url, deps, config)
+    }
+    if (request.method === 'GET' && url.pathname === '/api/github') {
+      return await handleGithub(url, deps, config)
     }
     if (request.method === 'GET' && url.pathname === '/api/health') {
       return jsonResponse({ ok: true, time: (deps.now?.() ?? new Date()).toISOString() })

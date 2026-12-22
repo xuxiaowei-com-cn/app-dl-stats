@@ -1,11 +1,13 @@
-export type ProviderId = 'huawei-android' | 'huawei-harmony'
+export type ProviderId = 'huawei-android' | 'huawei-harmony' | 'github-releases'
 
 export interface ListingConfig {
   id: string
   provider: ProviderId
   label: string
-  appId: string
-  credential: string
+  appId?: string
+  credential?: string
+  /** GitHub Releases 渠道的仓库，格式 owner/repo。 */
+  repository?: string
   storeUrl?: string
   /** 该 APP 在该商店渠道的统计起点（UTC 日期，含）。早于该日期的数据不读取、不展示。 */
   statsFrom: string
@@ -120,6 +122,7 @@ export interface PublicListing {
   label: string
   storeUrl?: string
   statsFrom: string
+  repository?: string
 }
 
 export interface PublicApp {
@@ -167,6 +170,70 @@ export interface StatsResponse {
     latest: string | null
   }
   listings: ListingStats[]
+}
+
+export interface GithubReleaseAsset {
+  id: number
+  name: string
+  size: number
+  downloadCount: number
+  contentType: string
+  createdAt: string
+  updatedAt: string
+  browserDownloadUrl: string
+}
+
+export interface GithubRelease {
+  id: number
+  tagName: string
+  name: string
+  htmlUrl: string
+  publishedAt: string
+  createdAt: string
+  prerelease: boolean
+  assets: GithubReleaseAsset[]
+}
+
+export interface GithubObservation {
+  date: string
+  observedAt: string
+  totalDownloads: number
+}
+
+export interface GithubSnapshot {
+  schemaVersion: 1
+  listingId: string
+  repository: string
+  releases: GithubRelease[]
+  totalDownloads: number
+  assetCount: number
+  observations: GithubObservation[]
+  baselineAt: string | null
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+}
+
+export interface GithubListingStats extends PublicListing {
+  repository: string
+  repositoryUrl: string
+  supported: boolean
+  totalDownloads: number | null
+  assetCount: number
+  releaseCount: number
+  baselineAt: string | null
+  observations: GithubObservation[]
+  releases: GithubRelease[]
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+}
+
+export interface GithubResponse {
+  schemaVersion: 1
+  generatedAt: string
+  app: PublicApp
+  listings: GithubListingStats[]
 }
 
 export interface ApiErrorBody {

@@ -227,7 +227,8 @@ export async function syncDeviceWindow(params: SyncDeviceWindowParams): Promise<
     throw new AppError('invalid_window_key', '机型快照 key 格式无效', 400)
   }
   if (params.label.trim() === '') throw new AppError('invalid_window_label', '机型快照名称不能为空', 400)
-  if (normalizeHuaweiAppId(listing.appId) === null) {
+  const appId = listing.appId
+  if (appId === undefined || normalizeHuaweiAppId(appId) === null) {
     throw new AppError('invalid_app_id', '华为 appId 无效', 400)
   }
   const record = await readDeviceStats(kv, listing)
@@ -238,7 +239,7 @@ export async function syncDeviceWindow(params: SyncDeviceWindowParams): Promise<
     }
     const rows = await fetchHuaweiDeviceReportRange({
       platform: 'harmony',
-      appId: listing.appId,
+      appId,
       from,
       to,
       credential,

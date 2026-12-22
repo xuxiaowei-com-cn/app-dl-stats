@@ -13,7 +13,8 @@ import { HARMONY_REPORT_MIN_DATE, normalizeHuaweiAppId } from './huawei'
 
 const SAFE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const SAFE_CREDENTIAL = /^[a-z0-9][a-z0-9_-]{0,63}$/
-const PROVIDERS: ProviderId[] = ['huawei-android', 'huawei-harmony']
+const PROVIDERS: ProviderId[] = ['huawei-android', 'huawei-harmony', 'github-releases']
+const GITHUB_REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
 function fail(message: string): never {
   throw new Error(`config/apps.json: ${message}`)
@@ -35,12 +36,6 @@ function validateListing(raw: unknown, expectedProvider?: ProviderId): ListingCo
     fail(`listing ${id} 的 provider 与所在列表不一致`)
   }
   if (typeof label !== 'string' || label.trim() === '') fail(`listing ${id} 缺少 label`)
-  if (typeof appId !== 'string' || normalizeHuaweiAppId(appId) === null) {
-    fail(`listing ${id} 的 appId 必须是数字或 C 开头的数字`)
-  }
-  if (typeof credential !== 'string' || !SAFE_CREDENTIAL.test(credential)) {
-    fail(`listing ${id} 的 credential 引用格式无效`)
-  }
   const statsFrom = normalizeYmd(value.statsFrom)
   if (statsFrom === null || !isValidYmd(statsFrom)) {
     fail(`listing ${id} 缺少有效的 statsFrom（起始统计日期，YYYY-MM-DD）`)
@@ -52,9 +47,22 @@ function validateListing(raw: unknown, expectedProvider?: ProviderId): ListingCo
     id,
     provider: provider as ProviderId,
     label: label.trim(),
-    appId: normalizeHuaweiAppId(appId) as string,
-    credential,
     statsFrom,
+  }
+  if (provider === 'github-releases') {
+    if (typeof value.repository !== 'string' || !GITHUB_REPOSITORY.test(value.repository)) {
+      fail(`listing ${id} 的 repository 必须是 owner/repo 格式`)
+    }
+    result.repository = value.repository
+  } else {
+    if (typeof appId !== 'string' || normalizeHuaweiAppId(appId) === null) {
+      fail(`listing ${id} 的 appId 必须是数字或 C 开头的数字`)
+    }
+    if (typeof credential !== 'string' || !SAFE_CREDENTIAL.test(credential)) {
+      fail(`listing ${id} 的 credential 引用格式无效`)
+    }
+    result.appId = normalizeHuaweiAppId(appId) as string
+    result.credential = credential
   }
   if (value.storeUrl !== undefined) {
     if (typeof value.storeUrl !== 'string' || !/^https?:\/\//.test(value.storeUrl)) {
@@ -131,6 +139,7 @@ function toPublicListing(listing: ListingConfig): PublicListing {
     statsFrom: listing.statsFrom,
   }
   if (listing.storeUrl !== undefined) publicListing.storeUrl = listing.storeUrl
+  if (listing.repository !== undefined) publicListing.repository = listing.repository
   return publicListing
 }
 

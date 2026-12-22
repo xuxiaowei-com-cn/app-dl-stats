@@ -47,10 +47,10 @@ export interface SyncResult {
 export function describeSyncError(error: unknown): { code: string; message: string } {
   if (error instanceof AppError) return { code: error.code, message: error.message }
   const named = error as { code?: unknown; message?: unknown; name?: unknown }
-  if (named?.name === 'HuaweiReportError') {
+  if (named?.name === 'HuaweiReportError' || named?.name === 'GithubReportError') {
     return {
       code: typeof named.code === 'string' ? named.code : 'huawei_report_error',
-      message: typeof named.message === 'string' ? named.message.slice(0, 300) : '华为报表同步失败',
+      message: typeof named.message === 'string' ? named.message.slice(0, 300) : '报表同步失败',
     }
   }
   // 未预期的异常可能带有内部路径或网络 URL，不进入可公开读取的同步状态。
@@ -72,7 +72,7 @@ function validateWindow(listing: ListingConfig, from: string, to: string): void 
   if (from < listing.statsFrom) {
     throw new AppError('range_before_stats_start', `该渠道的起始统计日期是 ${listing.statsFrom}，不能同步更早的数据`, 400)
   }
-  if (normalizeHuaweiAppId(listing.appId) === null) {
+  if (listing.appId === undefined || normalizeHuaweiAppId(listing.appId) === null) {
     throw new AppError('invalid_app_id', '华为 appId 无效', 400)
   }
 }
@@ -124,6 +124,13 @@ export async function syncListing(params: SyncListingParams): Promise<SyncResult
   const now = params.now ?? new Date()
   const nowIso = now.toISOString()
   const listing = params.listing
+  if (listing.provider === 'github-releases') {
+    throw new AppError('unsupported_provider', 'GitHub Releases 不是按日报表，请使用 GitHub 同步入口', 400)
+  }
+  const appId = listing.appId
+  if (appId === undefined || normalizeHuaweiAppId(appId) === null) {
+    throw new AppError('invalid_app_id', '华为 appId 无效', 400)
+  }
   const window = resolveWindow(params, now)
   const snapshot = await readSnapshot(params.kv, listing)
 
@@ -134,7 +141,7 @@ export async function syncListing(params: SyncListingParams): Promise<SyncResult
     }
     const rows = await fetchHuaweiDailyReport({
       platform: providerPlatform(listing.provider),
-      appId: listing.appId,
+      appId,
       from: window.from,
       to: window.to,
       credential,

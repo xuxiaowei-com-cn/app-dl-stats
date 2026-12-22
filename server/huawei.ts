@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { addDays, inclusiveDays, isValidYmd, normalizeYmd, toCompactYmd } from '../shared/dates'
 import { AppError } from '../shared/errors'
+import { fetchWithTimeout } from './http'
 import {
   parseHuaweiServiceAccount,
   signHuaweiServiceAccountJwt,
@@ -239,21 +240,6 @@ export interface FetchHuaweiReportParams {
   baseUrl?: string
   nowSeconds?: number
   timeoutMs?: number
-}
-
-async function fetchWithTimeout(
-  fetchImpl: typeof fetch,
-  input: URL,
-  init: Omit<RequestInit, 'signal'>,
-  timeoutMs: number,
-): Promise<Response> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    return await fetchImpl(input, { ...init, signal: controller.signal })
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 /**

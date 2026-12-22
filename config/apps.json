@@ -5,7 +5,7 @@
       "name": "论坛坞",
       "englishName": "ForumDock",
       "description": "专注论坛阅读的原生客户端",
-      "website": "https://xuxiaowei.io",
+      "website": "https://www.xuxiaowei.com.cn",
       "listings": [
         {
           "id": "forum-dock-huawei-android",
@@ -24,6 +24,14 @@
           "credential": "huawei-main",
           "statsFrom": "2026-10-08",
           "storeUrl": "https://appgallery.huawei.com/app/detail?id=io.xuxiaowei.www"
+        },
+        {
+          "id": "forum-dock-github-releases",
+          "provider": "github-releases",
+          "label": "GitHub Releases",
+          "repository": "xuxiaowei-io/discourse-app-release",
+          "statsFrom": "2026-10-08",
+          "storeUrl": "https://github.com/xuxiaowei-io/discourse-app-release/releases"
         }
       ]
     }

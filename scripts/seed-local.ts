@@ -7,6 +7,7 @@ import { readDeviceStats, standardDeviceWindows, syncDeviceWindow } from '../ser
 import { AppError } from '../shared/errors'
 import { syncListing, describeSyncError } from '../server/sync'
 import { rangeOfSnapshot, readSnapshot } from '../server/store'
+import { syncGithubListing } from '../server/github'
 import { FileKV } from './lib/file-kv'
 import { createLocalCredentialResolver } from './lib/local-credentials'
 
@@ -16,6 +17,7 @@ interface Options {
   from?: string
   to?: string
   models: boolean
+  github: boolean
   help: boolean
 }
 
@@ -30,6 +32,7 @@ function showHelp(): void {
     '  --from <YYYY-MM-DD>  开始日期（UTC，含）',
     '  --to <YYYY-MM-DD>    结束日期（UTC，含）',
     '  --models             同时同步鸿蒙机型快照（近 7 / 30 / 90 / 365 天、全部）',
+    '  --github             同步 GitHub Releases 产物累计下载（可选 GITHUB_TOKEN 提高限流额度）',
     '  --help               显示帮助',
     '',
     '凭证：设置 HUAWEI_SERVICE_ACCOUNT_FILE 指向华为服务账号 private.json，',
@@ -47,6 +50,7 @@ function parseCliOptions(): Options {
       from: { type: 'string' },
       to: { type: 'string' },
       models: { type: 'boolean', default: false },
+      github: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
     allowPositionals: false,
@@ -55,6 +59,7 @@ function parseCliOptions(): Options {
     from: values.from,
     to: values.to,
     models: values.models ?? false,
+    github: values.github ?? false,
     help: values.help ?? false,
   }
 }
@@ -95,6 +100,7 @@ async function main(): Promise<number> {
   for (const app of APPS_CONFIG.apps) {
     console.log(`\n应用：${app.name} (${app.id})`)
     for (const listing of app.listings) {
+      if (listing.provider === 'github-releases') continue
       try {
         const existing = await readSnapshot(kv, listing)
         const available = rangeOfSnapshot(existing)
@@ -127,6 +133,27 @@ async function main(): Promise<number> {
       } catch (error) {
         failures += 1
         console.error(`同步 ${listing.id} 失败：${rangeLimitError(error)}`)
+      }
+    }
+  }
+
+  if (options.github) {
+    console.log('\nGitHub Releases 产物')
+    for (const app of APPS_CONFIG.apps) {
+      for (const listing of app.listings) {
+        if (listing.provider !== 'github-releases') continue
+        try {
+          const result = await syncGithubListing({
+            listing,
+            kv,
+            now,
+            token: process.env.GITHUB_TOKEN,
+          })
+          console.log(`  ${listing.id}: ${result.releaseCount} 个 Release，${result.assetCount} 个产物，累计 ${result.totalDownloads} 次下载`)
+        } catch (error) {
+          failures += 1
+          console.error(`同步 ${listing.id} 失败：${rangeLimitError(error)}`)
+        }
       }
     }
   }

@@ -102,6 +102,8 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
 .h1-en { display: block; margin-top: 13px; color: var(--muted); font-family: var(--sans); font-size: 0.235em; font-weight: 650; letter-spacing: 0.21em; line-height: 1.4; text-transform: uppercase; }
 .intro-sub { margin: 17px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.6; }
 .dot-sep { color: var(--line-strong); margin: 0 7px; }
+.official-link { color: var(--forest); text-decoration: underline; text-decoration-color: rgba(29, 91, 69, 0.35); text-underline-offset: 3px; }
+.official-link:hover { text-decoration-color: var(--forest); }
 .how-to { margin-bottom: 10px; padding-bottom: 4px; border-bottom: 1px solid var(--ink); text-decoration: none; font-size: 12px; white-space: nowrap; }
 .how-to span { display: inline-block; margin-left: 4px; transform: translateY(1px); }
 
@@ -166,6 +168,7 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
 .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); display: inline-block; }
 .listing-pill.active .pill-dot-android { background: var(--ochre); }
 .listing-pill.active .pill-dot-harmony { background: var(--forest); }
+.listing-pill.active .pill-dot-github { background: var(--ink); }
 .text-button { padding: 4px 2px; border: 0; background: transparent; color: var(--muted); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
 .text-button:hover { color: var(--forest); }
 .custom-range { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
