@@ -213,6 +213,9 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
   pointer-events: none;
 }
 .listing-pill:hover::after, .listing-pill:focus-visible::after { opacity: 1; visibility: visible; }
+@media (hover: none), (pointer: coarse), (max-width: 720px) {
+  .listing-pill::after { display: none; }
+}
 .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); display: inline-block; }
 .listing-pill.active .pill-dot-android { background: var(--ochre); }
 .listing-pill.active .pill-dot-harmony { background: var(--forest); }
