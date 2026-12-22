@@ -117,6 +117,8 @@ const allComments = computed<CommentRow[]>(() =>
     listing.comments.map((comment) => ({
       ...comment,
       content: comment.content.trim(),
+      ...(comment.title === undefined ? {} : { title: comment.title.trim() }),
+      ...(comment.language === undefined ? {} : { language: comment.language.trim() }),
       listingId: listing.id,
       sourceLabel: listing.label,
       provider: listing.provider,
@@ -163,7 +165,7 @@ const filteredComments = computed(() => {
   return rangeComments.value.filter((comment) => {
     if (ratingFilter.value !== 'all' && comment.rating !== Number(ratingFilter.value)) return false
     if (query === '') return true
-    return [comment.content, comment.phoneType, comment.version, comment.sourceLabel]
+    return [comment.title ?? '', comment.content, comment.phoneType, comment.version, comment.language ?? '', comment.sourceLabel]
       .some((value) => value.toLowerCase().includes(query))
   })
 })
@@ -218,13 +220,13 @@ defineExpose({ refresh: loadComments })
 <template>
   <section class="comments-view" :class="{ 'is-loading': loading }" :aria-busy="loading">
     <div v-if="data === null && loading" class="panel comments-state">
-      <p class="eyebrow">HUAWEI COMMENTS / 评论</p>
-      <h2>正在读取华为评论</h2>
-      <p>正在读取已同步的华为应用市场评论…</p>
+      <p class="eyebrow">APP STORE COMMENTS / 评论</p>
+      <h2>正在读取应用商店评论</h2>
+      <p>正在读取已同步的华为和 Google Play 评论…</p>
     </div>
 
     <div v-else-if="data === null && errorMessage" class="panel comments-state">
-      <p class="eyebrow">HUAWEI COMMENTS / 评论</p>
+      <p class="eyebrow">APP STORE COMMENTS / 评论</p>
       <h2>评论读取失败</h2>
       <p>{{ errorMessage }}</p>
       <button class="button-primary" type="button" @click="loadComments">重试</button>
@@ -233,8 +235,8 @@ defineExpose({ refresh: loadComments })
     <template v-else-if="data">
       <header class="comments-heading">
         <div>
-          <p class="eyebrow">HUAWEI COMMENTS / 评论</p>
-          <h2>华为应用市场评论</h2>
+          <p class="eyebrow">APP STORE COMMENTS / 评论</p>
+          <h2>应用商店评论</h2>
         </div>
         <p class="comments-range">
           <span>{{ rangeLabel }}</span>
@@ -256,14 +258,15 @@ defineExpose({ refresh: loadComments })
       <section v-if="selectedListings.length === 0" class="panel comments-state">
         <p class="eyebrow">NO SOURCE SELECTED</p>
         <h2>没有选中评论渠道</h2>
-        <p>请在上方渠道中至少选择一个华为安卓或华为鸿蒙渠道。</p>
+        <p>请在上方渠道中至少选择一个华为安卓、华为鸿蒙或 Google Play 渠道。</p>
       </section>
 
       <section v-else-if="!hasSyncedAny" class="panel comments-state">
         <p class="eyebrow">NO COMMENTS YET</p>
-        <h2>还没有同步华为评论</h2>
-        <p>先通过受保护的同步入口拉取一次华为应用市场评论，之后这里会显示评分分布和评论内容。</p>
-        <code>pnpm sync:trigger -- --dimension comments</code>
+        <h2>还没有同步应用商店评论</h2>
+        <p>先通过受保护的同步入口拉取华为评论，或同步 Google Play 的评论月报。</p>
+        <code>pnpm sync:trigger -- --dimension comments
+pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay</code>
       </section>
 
       <template v-else>
@@ -313,8 +316,8 @@ defineExpose({ refresh: loadComments })
                 <h2>用户评论</h2>
               </div>
               <label class="comment-search">
-                <span class="sr-only">搜索评论内容、版本或机型</span>
-                <input v-model="searchQuery" type="search" placeholder="搜索评论、版本或机型…" />
+                <span class="sr-only">搜索评论内容、版本或设备</span>
+                <input v-model="searchQuery" type="search" placeholder="搜索评论、版本或设备…" />
               </label>
             </header>
 
@@ -342,17 +345,19 @@ defineExpose({ refresh: loadComments })
                   <time :datetime="new Date(comment.dateline).toISOString()">{{ formatDateTime(comment.dateline) }} UTC</time>
                 </header>
 
+                <h3 v-if="comment.title" class="comment-title">{{ comment.title }}</h3>
                 <p v-if="comment.content !== ''" class="comment-content">{{ comment.content }}</p>
-                <p v-else class="comment-content comment-content-empty">该用户只留下了评分，没有文字评论。</p>
+                <p v-else-if="!comment.title" class="comment-content comment-content-empty">该用户只留下了评分，没有文字评论。</p>
 
                 <div class="comment-meta">
                   <span>版本 {{ comment.version || '—' }}</span>
-                  <span>机型 {{ comment.phoneType || '—' }}</span>
+                  <span>{{ comment.provider === 'google-play' ? '设备' : '机型' }} {{ comment.phoneType || '—' }}</span>
                   <span v-if="comment.countryCode">国家/地区 {{ comment.countryCode }}</span>
+                  <span v-if="comment.language">语言 {{ comment.language }}</span>
                 </div>
 
                 <footer class="comment-foot">
-                  <span>赞 {{ countFormatter.format(comment.likes) }}</span>
+                  <span v-if="comment.likes !== undefined">赞 {{ countFormatter.format(comment.likes) }}</span>
                   <span>开发者回复 {{ countFormatter.format(comment.replyCount) }} 条</span>
                 </footer>
 
@@ -413,9 +418,9 @@ defineExpose({ refresh: loadComments })
               <p class="eyebrow">READ THE REVIEWS / 口径</p>
               <h2>评论怎么读</h2>
               <ul class="comment-notes">
-                <li><strong>数据来源</strong><span>华为 AppGallery Comments API，展示已经同步的评论、评分与开发者回复。</span></li>
-                <li><strong>时间范围</strong><span>使用页面上方的 UTC 日期范围筛选；评论时间按 UTC 显示。</span></li>
-                <li><strong>当前地区</strong><span>仅同步中国区（CN）评论。</span></li>
+                <li><strong>数据来源</strong><span>华为 AppGallery Comments API 与 Google Play 的 reviews 月度 CSV；展示已经同步的评论、评分与开发者回复。</span></li>
+                <li><strong>时间范围</strong><span>使用页面上方的 UTC 日期范围筛选；Google Play 评论也由提交时间戳转换为 UTC。Google Play 详情页的安装数据仍按 PT。</span></li>
+                <li><strong>地区与缺失字段</strong><span>华为评论仅同步中国区（CN）；Google Play 评论没有国家/地区、点赞数等字段，缺失字段不显示，也不按 0 处理。</span></li>
                 <li><strong>评分口径</strong><span>平均评分和评分分布按当前 UTC 范围的评论样本计算，不是应用市场的官方总评分。</span></li>
                 <li><strong>显示边界</strong><span>页面展示的是应用市场公开评论内容；评论与评分不代表安装量。</span></li>
               </ul>
@@ -463,6 +468,8 @@ defineExpose({ refresh: loadComments })
 .comment-source { padding: 3px 7px; border: 1px solid rgba(29, 91, 69, 0.22); border-radius: 999px; background: #edf3ed; color: var(--forest); font-size: 9px; line-height: 1.3; }
 .comment-top time { color: var(--muted); font-size: 9.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .comment-content { margin: 12px 0 10px; color: var(--ink); font-size: 13px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-title { margin: 12px 0 0; color: var(--ink); font-size: 13px; font-weight: 650; line-height: 1.55; overflow-wrap: anywhere; }
+.comment-title + .comment-content { margin-top: 5px; }
 .comment-content-empty { color: var(--muted); font-style: italic; }
 .comment-meta { display: flex; gap: 5px 13px; flex-wrap: wrap; color: var(--muted); font-size: 10px; line-height: 1.55; overflow-wrap: anywhere; }
 .comment-foot { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; color: var(--muted); font-size: 9.5px; }

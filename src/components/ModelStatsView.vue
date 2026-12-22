@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { ApiErrorBody, DeviceModelRow, ModelsResponse, PublicDeviceSnapshot } from '../../shared/types'
+import type { ApiErrorBody, DeviceModelRow, ModelsResponse, ProviderId, PublicDeviceSnapshot } from '../../shared/types'
 import { inclusiveDays } from '../../shared/dates'
 import { isPeriodKey, type PeriodKey } from '../lib/url-state'
 
@@ -25,7 +25,15 @@ interface WindowOption {
 
 interface ActiveSnapshot {
   label: string
+  provider: ProviderId
   snapshot: PublicDeviceSnapshot
+}
+
+interface ModelRowView extends DeviceModelRow {
+  provider: ProviderId
+  sourceLabel: string
+  displayName: string
+  tooltip: string
 }
 
 interface ModelNameTooltip {
@@ -97,28 +105,33 @@ watch(selectedWindowKey, (key) => {
 }, { immediate: true })
 
 const activeSnapshots = computed<ActiveSnapshot[]>(() => {
-  const first = supportedSelected.value[0]?.snapshots.find(
-    (snapshot) => snapshot.key === selectedWindowKey.value,
-  )
-  if (first === undefined) return []
-  const active: ActiveSnapshot[] = []
-  for (const listing of supportedSelected.value) {
-    const snapshot = listing.snapshots.find(
-      (item) => item.key === first.key && item.from === first.from && item.to === first.to,
-    )
-    if (snapshot !== undefined) active.push({ label: listing.label, snapshot })
-  }
-  return active
+  return supportedSelected.value.flatMap((listing) => {
+    const snapshot = listing.snapshots.find((item) => item.key === selectedWindowKey.value)
+    return snapshot === undefined
+      ? []
+      : [{ label: listing.label, provider: listing.provider, snapshot }]
+  })
 })
 
 const activeWindow = computed(() => windows.value.find((item) => item.key === selectedWindowKey.value) ?? null)
 const firstSnapshot = computed(() => activeSnapshots.value[0]?.snapshot ?? null)
-const rows = computed<DeviceModelRow[]>(() => {
-  const byDevice = new Map<string, DeviceModelRow>()
+const rows = computed<ModelRowView[]>(() => {
+  const byDevice = new Map<string, ModelRowView>()
   for (const item of activeSnapshots.value) {
     for (const row of item.snapshot.rows) {
-      const existing = byDevice.get(row.deviceName)
-      if (existing === undefined) byDevice.set(row.deviceName, { ...row })
+      const key = `${item.provider}:${row.deviceName}`
+      const existing = byDevice.get(key)
+      const displayName = item.provider === 'google-play' && row.deviceName === 'unknown'
+        ? '未知设备'
+        : row.deviceName
+      const view: ModelRowView = {
+        ...row,
+        provider: item.provider,
+        sourceLabel: item.label,
+        displayName,
+        tooltip: activeSnapshots.value.length > 1 ? `${displayName} · ${item.label}` : displayName,
+      }
+      if (existing === undefined) byDevice.set(key, view)
       else {
         existing.newDownloads += row.newDownloads
         existing.updateDownloads += row.updateDownloads
@@ -128,7 +141,7 @@ const rows = computed<DeviceModelRow[]>(() => {
   }
   return [...byDevice.values()].filter((row) => row.totalDownloads > 0).sort(
     (left, right) =>
-      right.totalDownloads - left.totalDownloads || left.deviceName.localeCompare(right.deviceName, 'zh-CN'),
+      right.totalDownloads - left.totalDownloads || left.displayName.localeCompare(right.displayName, 'zh-CN'),
   )
 })
 const totals = computed(() => {
@@ -160,6 +173,14 @@ const recentIssues = computed(() => {
   )
 })
 const activeDays = computed(() => activeWindow.value?.days ?? 0)
+const windowNote = computed(() => {
+  const ranges = new Set(activeSnapshots.value.map((item) => `${item.snapshot.from}|${item.snapshot.to}`))
+  return ranges.size > 1 ? '各来源按自身报告日汇总' : `${activeDays.value} 个自然日汇总`
+})
+const hasSnapshotRows = computed(() => activeSnapshots.value.some((item) => item.snapshot.rows.length > 0))
+const snapshotRowCount = computed(() =>
+  activeSnapshots.value.reduce((sum, item) => sum + item.snapshot.rows.length, 0),
+)
 
 function numberFormat(value: number): string {
   return new Intl.NumberFormat('zh-CN').format(value)
@@ -230,14 +251,14 @@ defineExpose({ refresh: loadModels })
 <template>
   <section class="model-view" :class="{ 'is-loading': loading && data !== null }" :aria-busy="loading">
     <div v-if="data === null && loading" class="panel model-intro-panel">
-      <p class="eyebrow">MODEL DISTRIBUTION / 机型</p>
-      <h2>正在读取机型快照…</h2>
-      <p>机型统计由华为鸿蒙官方报表按机型汇总，正在从 ESA KV 加载。</p>
+      <p class="eyebrow">MODEL / DEVICE DISTRIBUTION / 机型 / 设备</p>
+      <h2>正在读取机型 / 设备快照…</h2>
+      <p>机型 / 设备统计来自华为鸿蒙官方报表和 Google Play 设备月报，正在从 ESA KV 加载。</p>
     </div>
 
     <div v-else-if="errorMessage && data === null" class="panel model-intro-panel">
-      <p class="eyebrow">MODEL DISTRIBUTION / 机型</p>
-      <h2>机型快照暂时不可用</h2>
+      <p class="eyebrow">MODEL / DEVICE DISTRIBUTION / 机型 / 设备</p>
+      <h2>机型 / 设备快照暂时不可用</h2>
       <p>{{ errorMessage }}</p>
       <button type="button" class="button-primary" @click="loadModels">重新加载</button>
     </div>
@@ -245,10 +266,10 @@ defineExpose({ refresh: loadModels })
     <template v-else-if="data !== null">
       <header class="model-view-head">
         <div>
-          <p class="eyebrow">MODEL DISTRIBUTION / 多维统计</p>
-          <h2>机型分布</h2>
+          <p class="eyebrow">MODEL / DEVICE DISTRIBUTION / 多维统计</p>
+          <h2>机型 / 设备分布</h2>
         </div>
-        <div v-if="windows.length > 0" class="model-window-picker" role="group" aria-label="机型统计周期">
+        <div v-if="windows.length > 0" class="model-window-picker" role="group" aria-label="机型 / 设备统计周期">
           <span class="field-label">统计周期</span>
           <div class="model-window-buttons">
             <button
@@ -265,117 +286,122 @@ defineExpose({ refresh: loadModels })
       </header>
 
       <div v-if="unsupportedSelected.length > 0 && supportedSelected.length > 0" class="alert-banner warning model-alert" role="status">
-        <strong>{{ unsupportedSelected.map((item) => item.label).join('、') }}暂不支持机型维度</strong>
-        <span>华为安卓官方下载安装报表只提供按日分组；这里仅汇总已选择的华为鸿蒙数据。</span>
+        <strong>{{ unsupportedSelected.map((item) => item.label).join('、') }}暂不支持机型 / 设备维度</strong>
+        <span>华为安卓官方下载安装报表只提供按日分组；这里仅汇总支持该维度的已选来源。</span>
       </div>
       <div v-if="recentIssues.length > 0" class="alert-banner warning model-alert" role="status">
-        <strong>机型快照最近一次同步未成功</strong>
+        <strong>机型 / 设备数据最近一次同步未成功</strong>
         <span>{{ recentIssues.map((item) => `${item.label}：${item.lastError?.message ?? '同步失败'}`).join('；') }}。这里显示最近一次成功保存的快照。</span>
       </div>
 
       <section v-if="supportedSelected.length === 0" class="panel model-empty">
         <p class="eyebrow">MODEL DIMENSION</p>
-        <h2>需要选择支持机型维度的来源</h2>
-        <p>机型统计目前只支持<strong>华为鸿蒙 5+</strong>的官方下载安装报表。请在上方“渠道”中选择“华为鸿蒙”。</p>
-        <p class="model-constraint">华为安卓 / HarmonyOS 3.1/4.0 及以下的下载报表不支持 groupBy=deviceName。</p>
+        <h2>需要选择支持机型 / 设备维度的来源</h2>
+        <p>机型 / 设备统计支持<strong>华为鸿蒙 5+</strong>的官方下载安装报表和 <strong>Google Play</strong> 的安装设备月报。请在上方“渠道”中选择支持该维度的来源。</p>
+        <p class="model-constraint">华为安卓 / HarmonyOS 3.1/4.0 及以下的下载报表不支持 groupBy=deviceName；Google Play 返回的是设备代号。</p>
       </section>
 
       <section v-else-if="windows.length === 0 || firstSnapshot === null" class="panel model-empty">
         <p class="eyebrow">NO MODEL SNAPSHOT</p>
-        <h2>还没有机型快照</h2>
-        <p>机型数据是“查询区间内的汇总”，不能从每日数据换算出来。同步脚本拉取官方 groupBy=deviceName 报表后，这里才会出现机型分布。</p>
-        <code>pnpm local:seed -- --models</code>
+        <h2>还没有机型 / 设备快照</h2>
+        <p>华为鸿蒙机型数据是“查询区间内的汇总”，需要拉取官方 groupBy=deviceName 报表；Google Play 数据来自已经同步的安装设备月报。</p>
+        <code>pnpm local:seed -- --models
+pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay</code>
       </section>
 
       <template v-else>
         <div class="model-meta">
           <span><i class="model-source-dot" />{{ activeSnapshots.map((item) => item.label).join(' + ') }} · {{ activeWindow?.label }}</span>
-          <span>{{ formatDateDot(firstSnapshot.from) }} — {{ formatDateDot(firstSnapshot.to) }} <small>UTC</small></span>
+          <span v-for="item in activeSnapshots" :key="`range:${item.provider}`">
+            <template v-if="activeSnapshots.length > 1">{{ item.label }}：</template>
+            {{ formatDateDot(item.snapshot.from) }} — {{ formatDateDot(item.snapshot.to) }}
+            <small>{{ item.provider === 'google-play' ? 'PT' : 'UTC' }}</small>
+          </span>
           <span>快照于 {{ fullSyncDate(fetchedAt) }} <small>北京时间</small></span>
         </div>
-        <p v-if="latestAttempt" class="model-last-attempt">最近一次机型快照尝试：{{ fullSyncDate(latestAttempt) }}（北京时间）</p>
+        <p v-if="latestAttempt" class="model-last-attempt">最近一次机型 / 设备数据尝试：{{ fullSyncDate(latestAttempt) }}（北京时间）</p>
 
         <div class="model-summary">
           <article class="model-stat model-stat-total">
-            <span class="model-stat-label">区间下载合计</span>
+            <span class="model-stat-label">区间下载 / 安装合计</span>
             <strong>{{ numberFormat(totals.totalDownloads) }}<small>次</small></strong>
-            <span class="model-stat-note">{{ activeDays }} 个 UTC 日汇总</span>
+            <span class="model-stat-note">{{ windowNote }}</span>
           </article>
           <article class="model-stat">
-            <span class="model-stat-label"><i class="metric-dot metric-dot-new" />新下载</span>
+            <span class="model-stat-label"><i class="metric-dot metric-dot-new" />新下载 / 安装</span>
             <strong>{{ numberFormat(totals.newDownloads) }}</strong>
-            <span class="model-stat-note">含卸载后重新下载</span>
+            <span class="model-stat-note">华为：卸载后重新下载也计入</span>
           </article>
           <article class="model-stat">
-            <span class="model-stat-label"><i class="metric-dot metric-dot-update" />更新下载</span>
+            <span class="model-stat-label"><i class="metric-dot metric-dot-update" />更新下载 / 更新</span>
             <strong>{{ numberFormat(totals.updateDownloads) }}</strong>
-            <span class="model-stat-note">总下载 − 新下载</span>
+            <span class="model-stat-note">华为：总下载 − 新下载；Google Play：Update events</span>
           </article>
           <article class="model-stat">
-            <span class="model-stat-label">上报下载的机型</span>
-            <strong>{{ rows.length }}<small>款</small></strong>
-            <span class="model-stat-note">按机型名称分组</span>
+            <span class="model-stat-label">上报数据的机型 / 设备</span>
+            <strong>{{ rows.length }}<small>个</small></strong>
+            <span class="model-stat-note">按来源、机型名称或设备代号分组</span>
           </article>
         </div>
 
         <div v-if="rows.length === 0" class="panel model-empty model-empty-small">
-          <h2>{{ firstSnapshot.rows.length === 0 ? '这个区间没有返回机型行' : '这个区间没有机型产生下载' }}</h2>
-          <p v-if="firstSnapshot.rows.length === 0">这表示华为报表在该区间没有给出机型明细，不能直接推断为所有机型下载量为 0。</p>
-          <p v-else>官方返回了 {{ firstSnapshot.rows.length }} 款机型行，但下载次数均为 0。这是有报表数据且本期下载为 0，不是缺失。</p>
+          <h2>{{ hasSnapshotRows ? '这个区间没有机型 / 设备产生下载' : '这个区间没有返回机型 / 设备行' }}</h2>
+          <p v-if="!hasSnapshotRows">这表示已选来源在该区间没有给出机型或设备明细，不能直接推断为所有机型下载量为 0。</p>
+          <p v-else>已选来源返回了 {{ snapshotRowCount }} 条机型 / 设备行，但下载或安装次数均为 0。这是有报表数据且本期为 0，不是缺失。</p>
         </div>
 
         <div v-else class="model-grid">
           <section class="panel model-panel ranking-panel">
             <header class="model-panel-head">
               <div>
-                <p class="eyebrow">TOP MODELS / 机型排行</p>
-                <h3>下载最多的 {{ topRows.length }} 款机型</h3>
+                <p class="eyebrow">TOP MODELS / 机型 / 设备排行</p>
+                <h3>下载 / 安装最多的 {{ topRows.length }} 个机型 / 设备</h3>
               </div>
               <span class="model-panel-note">占区间合计</span>
             </header>
             <div class="model-bars">
-              <div v-for="(row, index) in topRows" :key="row.deviceName" class="model-bar-row">
+              <div v-for="(row, index) in topRows" :key="row.provider + ':' + row.deviceName" class="model-bar-row">
                 <span class="model-rank">{{ String(index + 1).padStart(2, '0') }}</span>
                 <span
                   class="model-name"
-                  @mouseenter="showNameTooltip($event, row.deviceName)"
+                  @mouseenter="showNameTooltip($event, row.tooltip)"
                   @mouseleave="hideNameTooltip"
-                >{{ row.deviceName }}</span>
+                >{{ row.displayName }}<small v-if="activeSnapshots.length > 1" class="model-source-tag"> · {{ row.sourceLabel }}</small></span>
                 <span class="model-track" aria-hidden="true"><i :style="{ width: `${(row.totalDownloads / topTotal) * 100}%` }" /></span>
                 <span class="model-count">{{ numberFormat(row.totalDownloads) }}</span>
                 <span class="model-percent">{{ share(row) }}</span>
               </div>
             </div>
-            <p v-if="rows.length > topRows.length" class="model-more">还有 {{ rows.length - topRows.length }} 款机型，完整列表见下方。</p>
+            <p v-if="rows.length > topRows.length" class="model-more">还有 {{ rows.length - topRows.length }} 个机型 / 设备，完整列表见下方。</p>
           </section>
 
           <section class="panel model-panel model-table-panel">
             <header class="model-panel-head">
               <div>
-                <p class="eyebrow">ALL MODELS / 机型明细</p>
-                <h3>全部机型</h3>
+                <p class="eyebrow">ALL MODELS / 机型 / 设备明细</p>
+                <h3>全部机型 / 设备</h3>
               </div>
-              <span class="model-panel-note">{{ rows.length }} 款</span>
+              <span class="model-panel-note">{{ rows.length }} 个</span>
             </header>
             <div class="model-table-scroll" @scroll.passive="hideNameTooltip">
               <table>
                 <thead>
                   <tr>
-                    <th scope="col">机型</th>
-                    <th scope="col">新下载</th>
+                    <th scope="col">机型 / 设备</th>
+                    <th scope="col">新下载 / 安装</th>
                     <th scope="col">更新</th>
                     <th scope="col">合计</th>
                     <th scope="col">占比</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="row in rows" :key="row.deviceName">
+                  <tr v-for="row in rows" :key="row.provider + ':' + row.deviceName">
                     <th
                       scope="row"
-                      @mouseenter="showNameTooltip($event, row.deviceName)"
+                      @mouseenter="showNameTooltip($event, row.tooltip)"
                       @mouseleave="hideNameTooltip"
-                    >{{ row.deviceName }}</th>
-                    <td data-label="新下载">{{ numberFormat(row.newDownloads) }}</td>
+                    >{{ row.displayName }}<small v-if="activeSnapshots.length > 1" class="model-source-tag"> · {{ row.sourceLabel }}</small></th>
+                    <td data-label="新下载 / 安装">{{ numberFormat(row.newDownloads) }}</td>
                     <td data-label="更新">{{ numberFormat(row.updateDownloads) }}</td>
                     <td data-label="合计"><strong>{{ numberFormat(row.totalDownloads) }}</strong></td>
                     <td data-label="占比">{{ share(row) }}</td>
@@ -388,12 +414,13 @@ defineExpose({ refresh: loadModels })
 
         <div id="notes" class="panel model-notes">
           <p class="eyebrow">ABOUT THE MODEL DATA / 口径</p>
-          <h3>机型数据的边界</h3>
+          <h3>机型 / 设备数据的边界</h3>
           <div class="model-notes-grid">
-            <p><strong>不是按日拆分。</strong> 华为鸿蒙报表在 groupBy=deviceName 时只返回查询区间内每款机型的汇总；页面提供已同步区间的快照，不能把机型值分配到某一天。</p>
-            <p><strong>只有鸿蒙 5+ 有这项维度。</strong> 华为安卓 / HarmonyOS 3.1/4.0 及以下的下载安装报表只支持 date 分组，无法按机型统计。</p>
-            <p><strong>机型名称由官方返回。</strong> 空名称会被归入“（未命名机型）”；机型名里未转义的引号会按原字符保留。曝光、转化率等比率字段不参与跨区间相加。</p>
-            <p><strong>仍是下载成功次数。</strong> 不是设备数或用户数。新下载 + 更新下载 = 合计；空机型行不会静默丢弃。</p>
+            <p><strong>数据来自哪里。</strong> 华为鸿蒙来自官方 groupBy=deviceName 的区间汇总；Google Play 来自 installs 月报的设备日数据，按当前窗口汇总为设备代号。</p>
+            <p><strong>华为安卓没有机型维度。</strong> 华为安卓 / HarmonyOS 3.1/4.0 及以下的下载安装报表只支持 date 分组；Google Play 作为独立来源展示设备分布。</p>
+            <p><strong>名称口径不同。</strong> 华为返回正式机型名，空名称归入“（未命名机型）”；Google Play 返回设备代号（如 houji、pudding、unknown），不等同于市场商品名。两种来源不会合并同名行。</p>
+            <p><strong>不是用户数。</strong> 华为是下载成功次数，Google Play 是 Install events / Update events；新增、更新分别展示，合计 = 新下载/安装 + 更新。</p>
+            <p><strong>周期结束日不同。</strong> 华为窗口以华为最新数据日为准，Google Play 以 Google 最新报告日为准；各来源的日期范围会分别标出。</p>
           </div>
         </div>
       </template>
@@ -454,6 +481,7 @@ defineExpose({ refresh: loadModels })
 .model-bar-row { display: grid; grid-template-columns: 23px minmax(120px, 1fr) minmax(64px, 160px) 52px 40px; align-items: center; gap: 9px; }
 .model-rank { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 .model-name { overflow: hidden; color: var(--ink-soft); font-size: 11px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.model-source-tag { color: var(--muted); font-size: 8px; font-weight: 500; }
 .model-track { width: 100%; max-width: 160px; height: 7px; overflow: hidden; border-radius: 99px; background: #e9ece5; }
 .model-track i { display: block; height: 100%; min-width: 2px; border-radius: 99px; background: linear-gradient(90deg, #7a9e88, #1d5b45); }
 .model-count { color: var(--ink); font-size: 12px; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }

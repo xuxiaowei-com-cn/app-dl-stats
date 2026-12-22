@@ -13,8 +13,16 @@ import { HARMONY_REPORT_MIN_DATE, normalizeHuaweiAppId } from './huawei'
 
 const SAFE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const SAFE_CREDENTIAL = /^[a-z0-9][a-z0-9_-]{0,63}$/
-const PROVIDERS: ProviderId[] = ['huawei-android', 'huawei-harmony', 'github-releases', 'gitcode-repository']
+const PROVIDERS: ProviderId[] = [
+  'huawei-android',
+  'huawei-harmony',
+  'google-play',
+  'github-releases',
+  'gitcode-repository',
+]
 const GITHUB_REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
+const ANDROID_PACKAGE_NAME = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/
+const GOOGLE_PLAY_REPORT_BUCKET = /^pubsite_prod_(?:rev_)?\d{10,}$/
 
 function fail(message: string): never {
   throw new Error(`config/apps.json: ${message}`)
@@ -49,7 +57,26 @@ function validateListing(raw: unknown, expectedProvider?: ProviderId): ListingCo
     label: label.trim(),
     statsFrom,
   }
-  if (provider === 'github-releases' || provider === 'gitcode-repository') {
+  if (provider === 'google-play') {
+    if (value.appId !== undefined) fail(`listing ${id} 的 Google Play 渠道不使用 appId，请填 packageName`)
+    if (value.repository !== undefined) fail(`listing ${id} 的 Google Play 渠道不使用 repository`)
+    if (value.commentCredential !== undefined) fail(`listing ${id} 的 Google Play 渠道不使用 commentCredential`)
+    if (typeof credential !== 'string' || !SAFE_CREDENTIAL.test(credential)) {
+      fail(`listing ${id} 的 credential 引用格式无效`)
+    }
+    if (typeof value.packageName !== 'string' || !ANDROID_PACKAGE_NAME.test(value.packageName)) {
+      fail(`listing ${id} 的 packageName 必须是有效的 Android 包名`)
+    }
+    if (typeof value.reportBucket !== 'string' || !GOOGLE_PLAY_REPORT_BUCKET.test(value.reportBucket)) {
+      fail(`listing ${id} 的 reportBucket 必须是 pubsite_prod_ 开头的 Google Play 报表桶`)
+    }
+    result.credential = credential
+    result.packageName = value.packageName
+    result.reportBucket = value.reportBucket
+  } else if (provider === 'github-releases' || provider === 'gitcode-repository') {
+    if (value.packageName !== undefined || value.reportBucket !== undefined) {
+      fail(`listing ${id} 不是 Google Play 渠道，不能配置 packageName 或 reportBucket`)
+    }
     if (value.commentCredential !== undefined) {
       fail(`listing ${id} 不是华为渠道，不能配置 commentCredential`)
     }
@@ -58,6 +85,9 @@ function validateListing(raw: unknown, expectedProvider?: ProviderId): ListingCo
     }
     result.repository = value.repository
   } else {
+    if (value.packageName !== undefined || value.reportBucket !== undefined) {
+      fail(`listing ${id} 不是 Google Play 渠道，不能配置 packageName 或 reportBucket`)
+    }
     if (typeof appId !== 'string' || normalizeHuaweiAppId(appId) === null) {
       fail(`listing ${id} 的 appId 必须是数字或 C 开头的数字`)
     }
@@ -186,6 +216,14 @@ export function commentCredentialEnvName(reference: string): string {
     throw new Error('评论凭证引用名称无效')
   }
   return `HUAWEI_COMMENT_CREDENTIAL_${reference.toUpperCase().replaceAll('-', '_')}`
+}
+
+/** Google Play 服务账号凭据引用 → ESA 加密函数变量的键名。 */
+export function googlePlayCredentialEnvName(reference: string): string {
+  if (!SAFE_CREDENTIAL.test(reference)) {
+    throw new Error('Google Play 凭证引用名称无效')
+  }
+  return `GOOGLE_PLAY_CREDENTIAL_${reference.toUpperCase().replaceAll('-', '_')}`
 }
 
 export function safeId(value: string): string {

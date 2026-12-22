@@ -5,6 +5,13 @@ const routes: RouteRecordRaw[] = [
   { path: '/', alias: '/daily', name: 'date', component: DashboardView, meta: { dimension: 'date' } },
   { path: '/models', name: 'model', component: DashboardView, meta: { dimension: 'model' } },
   { path: '/comments', name: 'comments', component: DashboardView, meta: { dimension: 'comments' } },
+  {
+    path: '/google-play',
+    alias: '/googleplay',
+    name: 'googleplay',
+    component: DashboardView,
+    meta: { dimension: 'googleplay' },
+  },
   { path: '/github', name: 'github', component: DashboardView, meta: { dimension: 'github' } },
   { path: '/gitcode', name: 'gitcode', component: DashboardView, meta: { dimension: 'gitcode' } },
   {

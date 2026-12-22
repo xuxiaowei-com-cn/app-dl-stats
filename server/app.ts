@@ -15,7 +15,7 @@ import {
   findListing,
   toPublicApp,
 } from './config'
-import { addDays, inclusiveDays, normalizeYmd } from '../shared/dates'
+import { inclusiveDays, normalizeYmd } from '../shared/dates'
 import { AppError, errorBody } from '../shared/errors'
 import { parseHuaweiServiceAccount, type HuaweiServiceAccount } from './jwt'
 import { createEdgeKvStore, type KVStore } from './kv'
@@ -40,6 +40,14 @@ import {
   syncCommentsListing,
   type HuaweiCommentCredential,
 } from './comments'
+import {
+  buildGooglePlayResponse,
+  googlePlayListingSnapshot,
+  readGooglePlaySnapshot,
+  resolveGooglePlayCredential,
+  syncGooglePlayListing,
+  type GooglePlayServiceAccount,
+} from './googleplay'
 
 function isHuaweiListing(listing: AppConfig['listings'][number]): boolean {
   return listing.provider === 'huawei-android' || listing.provider === 'huawei-harmony'
@@ -112,7 +120,7 @@ function resolveHuaweiCredentialForListing(
   env: Record<string, string | undefined>,
   listing: AppConfig['listings'][number],
 ): HuaweiServiceAccount {
-  if (listing.provider === 'github-releases') {
+  if (!isHuaweiListing(listing)) {
     throw new AppError('unsupported_provider', '该渠道不是华为渠道', 400)
   }
   if (listing.credential === undefined) {
@@ -138,8 +146,14 @@ async function handleStats(
   const app: AppConfig | undefined = findApp(appId, config)
   if (app === undefined) throw new AppError('app_not_found', '没有找到该 APP', 404)
   const kv = getKv(deps)
-  const datedListings = app.listings.filter(isHuaweiListing)
-  const snapshots = await Promise.all(datedListings.map((listing) => readSnapshot(kv, listing)))
+  const datedListings = app.listings.filter((listing) =>
+    isHuaweiListing(listing) || listing.provider === 'google-play',
+  )
+  const snapshots = await Promise.all(datedListings.map(async (listing) =>
+    listing.provider === 'google-play'
+      ? googlePlayListingSnapshot(listing, await readGooglePlaySnapshot(kv, listing))
+      : await readSnapshot(kv, listing),
+  ))
   const now = deps.now?.() ?? new Date()
   const range = resolveQueryRange(
     datedListings,
@@ -233,20 +247,25 @@ async function handleComments(
   )
 }
 
-interface SyncRequest {
-  appId?: string
-  listingId?: string
-  from?: string
-  to?: string
-  dimension?: 'date' | 'model' | 'comments' | 'github' | 'gitcode'
-  window?: string
+async function handleGooglePlay(
+  url: URL,
+  deps: EdgeDependencies,
+  config: AppsConfig,
+): Promise<Response> {
+  const appId = url.searchParams.get('app') ?? config.apps[0]?.id
+  if (appId === null || appId === undefined) {
+    throw new AppError('app_not_found', '没有可用的 APP 配置', 404)
+  }
+  return jsonResponse(
+    await buildGooglePlayResponse(config, appId, getKv(deps), deps.now?.() ?? new Date()),
+  )
 }
 
 const MODEL_WINDOW_KEYS = new Set(['7d', '30d', '90d', '365d', 'all'])
 
 function parseSyncRequest(raw: string, config: AppsConfig): {
   targets: ReturnType<typeof listTargets>
-  dimension: 'date' | 'model' | 'comments' | 'github' | 'gitcode'
+  dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode'
   from?: string
   to?: string
   window?: string
@@ -277,11 +296,13 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
   const targets = listTargets(config, { ...(appId === undefined ? {} : { appId }), ...(listingId === undefined ? {} : { listingId }) })
   if (targets.length === 0) throw new AppError('nothing_to_sync', '没有匹配的渠道', 400)
 
-  const dimension: 'date' | 'model' | 'comments' | 'github' | 'gitcode' =
+  const dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode' =
     input.dimension === 'model'
       ? 'model'
       : input.dimension === 'comments'
         ? 'comments'
+        : input.dimension === 'googleplay'
+          ? 'googleplay'
       : input.dimension === 'github'
         ? 'github'
         : input.dimension === 'gitcode'
@@ -292,10 +313,11 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
     input.dimension !== 'date' &&
     input.dimension !== 'model' &&
     input.dimension !== 'comments' &&
+    input.dimension !== 'googleplay' &&
     input.dimension !== 'github' &&
     input.dimension !== 'gitcode'
   ) {
-    throw new AppError('invalid_dimension', 'dimension 只支持 date、model、comments、github 或 gitcode', 400)
+    throw new AppError('invalid_dimension', 'dimension 只支持 date、model、comments、googleplay、github 或 gitcode', 400)
   }
   if (dimension === 'github') {
     if (input.from !== undefined || input.to !== undefined || input.window !== undefined) {
@@ -312,6 +334,12 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
   if (dimension === 'comments') {
     if (input.from !== undefined || input.to !== undefined || input.window !== undefined) {
       throw new AppError('invalid_body', '评论同步不接受 from/to/window，直接传 dimension=comments 即可', 400)
+    }
+    return { targets, dimension }
+  }
+  if (dimension === 'googleplay') {
+    if (input.from !== undefined || input.to !== undefined || input.window !== undefined) {
+      throw new AppError('invalid_body', 'Google Play 同步不接受 from/to/window，直接传 dimension=googleplay 即可', 400)
     }
     return { targets, dimension }
   }
@@ -538,6 +566,46 @@ async function handleSync(
     return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runCommentJobs() })
   }
 
+  if (parsed.dimension === 'googleplay') {
+    const googleTargets = parsed.targets.filter(({ listing }) => listing.provider === 'google-play')
+    if (googleTargets.length === 0) {
+      throw new AppError('unsupported_provider', 'Google Play 同步只支持 google-play 渠道', 400)
+    }
+    const credentials = new Map<string, GooglePlayServiceAccount>()
+    for (const { listing } of googleTargets) {
+      credentials.set(listing.id, resolveGooglePlayCredential(deps.env, listing.credential))
+    }
+    const jobs = googleTargets.map(({ app, listing }) => ({
+      appId: app.id,
+      listingId: listing.id,
+      dimension: 'googleplay',
+    }))
+    const runGooglePlayJobs = async () => {
+      const results: Array<Record<string, unknown>> = []
+      for (const { listing } of googleTargets) {
+        try {
+          const result = await syncGooglePlayListing({
+            listing,
+            kv,
+            credential: credentials.get(listing.id) as GooglePlayServiceAccount,
+            now,
+            fetchImpl: deps.fetchImpl,
+          })
+          results.push({ ok: true, ...result })
+        } catch (error) {
+          const body = errorBody(error)
+          results.push({ ok: false, listingId: listing.id, code: body.code, message: body.message })
+        }
+      }
+      return results
+    }
+    if (deps.context?.waitUntil !== undefined) {
+      deps.context.waitUntil(runGooglePlayJobs())
+      return jsonResponse({ accepted: true, startedAt: now.toISOString(), jobs }, 202)
+    }
+    return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runGooglePlayJobs() })
+  }
+
   if (parsed.dimension === 'github') {
     const githubTargets = parsed.targets.filter(({ listing }) => listing.provider === 'github-releases')
     if (githubTargets.length === 0) {
@@ -656,6 +724,9 @@ export async function handleRequest(
     }
     if (request.method === 'GET' && url.pathname === '/api/comments') {
       return await handleComments(url, deps, config)
+    }
+    if (request.method === 'GET' && url.pathname === '/api/googleplay') {
+      return await handleGooglePlay(url, deps, config)
     }
     if (request.method === 'GET' && url.pathname === '/api/health') {
       return jsonResponse({ ok: true, time: (deps.now?.() ?? new Date()).toISOString() })

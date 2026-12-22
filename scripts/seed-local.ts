@@ -1,15 +1,20 @@
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { APPS_CONFIG } from '../server/config'
 import { addDays, normalizeYmd, splitInclusiveRanges, utcDateOf } from '../shared/dates'
-import { readDeviceStats, standardDeviceWindows, syncDeviceWindow } from '../server/device-store'
+import { standardDeviceWindows, syncDeviceWindow } from '../server/device-store'
 import { AppError } from '../shared/errors'
 import { syncListing, describeSyncError } from '../server/sync'
 import { rangeOfSnapshot, readSnapshot } from '../server/store'
 import { syncGithubListing } from '../server/github'
 import { syncGitcodeListing } from '../server/gitcode'
 import { resolveCommentCredential, syncCommentsListing } from '../server/comments'
+import {
+  parseGooglePlayServiceAccount,
+  resolveGooglePlayCredential,
+  syncGooglePlayListing,
+} from '../server/googleplay'
 import { FileKV } from './lib/file-kv'
 import { createLocalCredentialResolver } from './lib/local-credentials'
 
@@ -22,6 +27,7 @@ interface Options {
   github: boolean
   gitcode: boolean
   comments: boolean
+  googleplay: boolean
   help: boolean
 }
 
@@ -39,11 +45,14 @@ function showHelp(): void {
     '  --github             同步 GitHub Releases 产物累计下载（可选 GITHUB_TOKEN 提高限流额度）',
     '  --gitcode            同步 GitCode 仓库下载每日统计',
     '  --comments           同步华为安卓 / 鸿蒙应用市场评论',
+    '  --googleplay         同步 Google Play 安装、设备、评分和评论报表',
     '  --help               显示帮助',
     '',
     '凭证：设置 HUAWEI_SERVICE_ACCOUNT_FILE 指向华为服务账号 private.json，',
     '或按渠道凭证引用设置 HUAWEI_CREDENTIAL_<名称> 为 private.json 的 JSON 内容。',
     '评论使用独立的 commentCredential，对应 HUAWEI_COMMENT_CREDENTIAL_<名称> JSON。',
+    'Google Play 使用 credential，对应 GOOGLE_PLAY_CREDENTIAL_<名称> JSON，',
+    '也可用 GOOGLE_PLAY_SERVICE_ACCOUNT_FILE 指向服务账号 JSON 文件。',
   ].join('\n'))
 }
 
@@ -60,6 +69,7 @@ function parseCliOptions(): Options {
       github: { type: 'boolean', default: false },
       gitcode: { type: 'boolean', default: false },
       comments: { type: 'boolean', default: false },
+      googleplay: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
     allowPositionals: false,
@@ -71,6 +81,7 @@ function parseCliOptions(): Options {
     github: values.github ?? false,
     gitcode: values.gitcode ?? false,
     comments: values.comments ?? false,
+    googleplay: values.googleplay ?? false,
     help: values.help ?? false,
   }
 }
@@ -111,7 +122,7 @@ async function main(): Promise<number> {
   for (const app of APPS_CONFIG.apps) {
     console.log(`\n应用：${app.name} (${app.id})`)
     for (const listing of app.listings) {
-      if (listing.provider === 'github-releases' || listing.provider === 'gitcode-repository') continue
+      if (listing.provider !== 'huawei-android' && listing.provider !== 'huawei-harmony') continue
       try {
         const existing = await readSnapshot(kv, listing)
         const available = rangeOfSnapshot(existing)
@@ -202,6 +213,31 @@ async function main(): Promise<number> {
         } catch (error) {
           failures += 1
           console.error(`同步 ${listing.id} 评论失败：${rangeLimitError(error)}`)
+        }
+      }
+    }
+  }
+
+  if (options.googleplay) {
+    console.log('\nGoogle Play')
+    for (const app of APPS_CONFIG.apps) {
+      for (const listing of app.listings) {
+        if (listing.provider !== 'google-play') continue
+        try {
+          const file = process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_FILE
+          const credential = file !== undefined && file !== ''
+            ? parseGooglePlayServiceAccount(readFileSync(file, 'utf8'))
+            : resolveGooglePlayCredential(process.env, listing.credential)
+          const result = await syncGooglePlayListing({
+            listing,
+            kv,
+            credential,
+            now,
+          })
+          console.log(`  ${listing.id}: ${result.months} 个月，${result.days} 天，${result.devices} 个设备，${result.reviews} 条评论`)
+        } catch (error) {
+          failures += 1
+          console.error(`同步 ${listing.id} Google Play 数据失败：${rangeLimitError(error)}`)
         }
       }
     }

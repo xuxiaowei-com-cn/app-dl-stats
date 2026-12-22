@@ -12,7 +12,18 @@ echarts.use([LineChart, GridComponent, TooltipComponent, AriaComponent, CanvasRe
 const props = defineProps<{
   points: ChartPoint[]
   granularity: 'day' | 'month'
+  totalLabel?: string
+  newLabel?: string
+  updateLabel?: string
+  timezoneLabel?: string
+  chartTitle?: string
 }>()
+
+const totalLabel = computed(() => props.totalLabel ?? '总下载')
+const newLabel = computed(() => props.newLabel ?? '新下载')
+const updateLabel = computed(() => props.updateLabel ?? '更新下载')
+const timezoneLabel = computed(() => props.timezoneLabel ?? 'UTC')
+const chartTitle = computed(() => props.chartTitle ?? '下载趋势')
 
 const host = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
@@ -61,9 +72,9 @@ function tooltipHtml(index: number): string {
     : ''
   return (
     head +
-    tooltipRow(COLORS.total, '总下载', point.totalDownloads) +
-    tooltipRow(COLORS.new, '新下载', point.newDownloads) +
-    tooltipRow(COLORS.update, '更新下载', point.updateDownloads) +
+    tooltipRow(COLORS.total, totalLabel.value, point.totalDownloads) +
+    tooltipRow(COLORS.new, newLabel.value, point.newDownloads) +
+    tooltipRow(COLORS.update, updateLabel.value, point.updateDownloads) +
     warning
   )
 }
@@ -90,7 +101,7 @@ function buildOption(): EChartsOption {
     aria: {
       enabled: true,
       decal: { show: false },
-      label: { description: `下载趋势折线图，共 ${props.points.length} 个日期点，UTC 时间` },
+      label: { description: `${chartTitle.value}折线图，共 ${props.points.length} 个日期点，${timezoneLabel.value} 日期` },
     },
     grid: { left: 10, right: 14, top: 18, bottom: 8, containLabel: true },
     tooltip: {
@@ -129,7 +140,7 @@ function buildOption(): EChartsOption {
     series: [
       {
         ...commonLine,
-        name: '总下载',
+        name: totalLabel.value,
         data: total,
         z: 3,
         itemStyle: { color: COLORS.total, borderWidth: 0 },
@@ -147,7 +158,7 @@ function buildOption(): EChartsOption {
       },
       {
         ...commonLine,
-        name: '新下载',
+        name: newLabel.value,
         data: fresh,
         z: 2,
         itemStyle: { color: COLORS.new, borderWidth: 0 },
@@ -155,7 +166,7 @@ function buildOption(): EChartsOption {
       },
       {
         ...commonLine,
-        name: '更新下载',
+        name: updateLabel.value,
         data: update,
         z: 2,
         itemStyle: { color: COLORS.update, borderWidth: 0 },
@@ -190,10 +201,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="chart-host">
     <div class="chart-legend" aria-hidden="true">
-      <span><i class="legend-line legend-line-total" />总下载</span>
-      <span><i class="legend-line legend-line-new" />新下载</span>
-      <span><i class="legend-line legend-line-update" />更新下载</span>
-      <span class="legend-note">{{ granularity === 'day' ? '按日' : '按月汇总' }} · UTC</span>
+      <span><i class="legend-line legend-line-total" />{{ totalLabel }}</span>
+      <span><i class="legend-line legend-line-new" />{{ newLabel }}</span>
+      <span><i class="legend-line legend-line-update" />{{ updateLabel }}</span>
+      <span class="legend-note">{{ granularity === 'day' ? '按日' : '按月汇总' }} · {{ timezoneLabel }}</span>
     </div>
     <div class="chart-canvas">
       <div ref="host" class="echarts-host" />

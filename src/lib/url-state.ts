@@ -1,4 +1,4 @@
-export type Dimension = 'date' | 'model' | 'comments' | 'github' | 'gitcode'
+export type Dimension = 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode'
 
 export const PERIOD_KEYS = ['7d', '30d', '90d', '365d', 'all'] as const
 export type PeriodKey = (typeof PERIOD_KEYS)[number]
@@ -7,6 +7,7 @@ const DIMENSION_PATHS: Record<Dimension, string> = {
   date: '/',
   model: '/models',
   comments: '/comments',
+  googleplay: '/google-play',
   github: '/github',
   gitcode: '/gitcode',
 }
@@ -16,6 +17,8 @@ const PATH_DIMENSIONS = new Map<string, Dimension>([
   ['/daily', 'date'],
   ['/models', 'model'],
   ['/comments', 'comments'],
+  ['/google-play', 'googleplay'],
+  ['/googleplay', 'googleplay'],
   ['/github', 'github'],
   ['/gitcode', 'gitcode'],
 ])
@@ -83,11 +86,12 @@ export function readRouteState(input: string | URL): RouteState {
 export function buildRouteUrl(input: RouteHref): string {
   const query = new URLSearchParams()
   if (input.appId !== undefined && input.appId !== '') query.set('app', input.appId)
-  if ((input.dimension === 'date' || input.dimension === 'comments') && input.period === 'custom' && input.from && input.to) {
+  if ((input.dimension === 'date' || input.dimension === 'comments' || input.dimension === 'googleplay') &&
+    input.period === 'custom' && input.from && input.to) {
     query.set('from', input.from)
     query.set('to', input.to)
   } else if (
-    (input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments') &&
+    (input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments' || input.dimension === 'googleplay') &&
     input.period !== undefined &&
     input.period !== 'custom'
   ) {
@@ -106,8 +110,9 @@ function sameChannels(left: readonly string[], right: readonly string[]): boolea
 
 /** 默认状态不写进 URL；只记录用户改过的值。 */
 export function buildCanonicalRouteUrl(input: CanonicalRouteHref): string {
-  const hasPeriod = input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments'
-  const isCustom = (input.dimension === 'date' || input.dimension === 'comments') &&
+  const hasPeriod = input.dimension === 'date' || input.dimension === 'model' ||
+    input.dimension === 'comments' || input.dimension === 'googleplay'
+  const isCustom = (input.dimension === 'date' || input.dimension === 'comments' || input.dimension === 'googleplay') &&
     input.period === 'custom' &&
     input.from !== undefined &&
     input.to !== undefined

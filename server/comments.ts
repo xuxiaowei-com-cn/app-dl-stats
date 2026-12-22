@@ -4,6 +4,8 @@ import type {
   CommentReply,
   CommentsResponse,
   CommentSnapshot,
+  GooglePlayReview,
+  GooglePlaySnapshot,
   HuaweiComment,
   ListingConfig,
 } from '../shared/types'
@@ -13,6 +15,7 @@ import { fetchWithTimeout } from './http'
 import type { KVStore } from './kv'
 import { MAX_SNAPSHOT_BYTES } from './store'
 import { describeSyncError } from './sync'
+import { readGooglePlaySnapshot } from './googleplay'
 
 export const HUAWEI_COMMENTS_BASE = 'https://connect-api.cloud.huawei.com'
 export const HUAWEI_COMMENT_COUNTRIES = 'CN'
@@ -514,6 +517,22 @@ export function toCommentListingStats(
   snapshot: CommentSnapshot,
 ): CommentListingStats {
   const comments = Object.values(snapshot.comments).sort((left, right) => right.dateline - left.dateline)
+  return buildCommentListingStats(
+    listing,
+    comments,
+    snapshot.lastAttemptAt,
+    snapshot.lastSuccessAt,
+    snapshot.lastError,
+  )
+}
+
+function buildCommentListingStats(
+  listing: ListingConfig,
+  comments: HuaweiComment[],
+  lastAttemptAt: string | null,
+  lastSuccessAt: string | null,
+  lastError: CommentListingStats['lastError'],
+): CommentListingStats {
   const ratingCounts = new Map<number, number>()
   for (const comment of comments) {
     ratingCounts.set(comment.rating, (ratingCounts.get(comment.rating) ?? 0) + 1)
@@ -535,10 +554,44 @@ export function toCommentListingStats(
       : Math.round((comments.reduce((sum, comment) => sum + comment.rating, 0) / comments.length) * 10) / 10,
     ratingDistribution,
     repliedComments: comments.filter((comment) => comment.replyCount > 0).length,
-    lastAttemptAt: snapshot.lastAttemptAt,
-    lastSuccessAt: snapshot.lastSuccessAt,
-    lastError: snapshot.lastError,
+    lastAttemptAt,
+    lastSuccessAt,
+    lastError,
   }
+}
+
+function googleReviewToComment(review: GooglePlayReview): HuaweiComment {
+  const reply = review.developerReply
+  return {
+    id: review.id,
+    content: review.text,
+    rating: review.rating,
+    version: review.appVersionName || review.appVersionCode,
+    phoneType: review.device,
+    dateline: review.submittedAt,
+    auditState: null,
+    replyCount: reply === null ? 0 : 1,
+    replies: reply === null
+      ? []
+      : [{ content: reply, replyTime: review.developerReplyAt }],
+    ...(review.title === '' ? {} : { title: review.title }),
+    ...(review.language === '' ? {} : { language: review.language }),
+  }
+}
+
+export function toGooglePlayCommentListingStats(
+  listing: ListingConfig,
+  snapshot: GooglePlaySnapshot,
+): CommentListingStats {
+  return buildCommentListingStats(
+    listing,
+    snapshot.reviews
+      .map(googleReviewToComment)
+      .sort((left, right) => right.dateline - left.dateline),
+    snapshot.lastAttemptAt,
+    snapshot.lastSuccessAt,
+    snapshot.lastError,
+  )
 }
 
 export async function buildCommentsResponse(
@@ -551,8 +604,14 @@ export async function buildCommentsResponse(
   if (app === undefined) throw new AppError('app_not_found', '没有找到该 APP', 404)
   const listings = await Promise.all(
     app.listings
-      .filter((listing) => listing.provider === 'huawei-android' || listing.provider === 'huawei-harmony')
-      .map(async (listing) => toCommentListingStats(listing, await readCommentSnapshot(kv, listing))),
+      .filter((listing) =>
+        listing.provider === 'huawei-android' ||
+        listing.provider === 'huawei-harmony' ||
+        listing.provider === 'google-play',
+      )
+      .map(async (listing) => listing.provider === 'google-play'
+        ? toGooglePlayCommentListingStats(listing, await readGooglePlaySnapshot(kv, listing))
+        : toCommentListingStats(listing, await readCommentSnapshot(kv, listing))),
   )
   return {
     schemaVersion: 1,

@@ -20,6 +20,7 @@ import {
   fetchHuaweiDeviceReportRange,
 } from './huawei-models'
 import { HARMONY_REPORT_MIN_DATE, normalizeHuaweiAppId } from './huawei'
+import { googlePlayDeviceSnapshots, readGooglePlaySnapshot } from './googleplay'
 
 export function deviceStatsKey(listingId: string): string {
   return `dlstats_v1_${safeId(listingId)}_devices`
@@ -290,7 +291,6 @@ export async function buildModelsResponse(
   if (app === undefined) throw new AppError('app_not_found', '没有找到该 APP', 404)
   const listings: ModelListing[] = await Promise.all(
     app.listings.map(async (listing): Promise<ModelListing> => {
-      const supported = listing.provider === 'huawei-harmony'
       const publicListing = {
         id: listing.id,
         provider: listing.provider,
@@ -298,7 +298,19 @@ export async function buildModelsResponse(
         statsFrom: listing.statsFrom,
         ...(listing.storeUrl === undefined ? {} : { storeUrl: listing.storeUrl }),
       }
-      if (!supported) {
+      if (listing.provider === 'google-play') {
+        const snapshot = await readGooglePlaySnapshot(kv, listing)
+        return {
+          ...publicListing,
+          supported: true,
+          supportsDeviceName: true,
+          snapshots: googlePlayDeviceSnapshots(listing, snapshot),
+          lastAttemptAt: snapshot.lastAttemptAt,
+          lastSuccessAt: snapshot.lastSuccessAt,
+          lastError: snapshot.lastError,
+        }
+      }
+      if (listing.provider !== 'huawei-harmony') {
         return {
           ...publicListing,
           supported: false,

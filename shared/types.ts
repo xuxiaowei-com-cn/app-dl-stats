@@ -1,4 +1,9 @@
-export type ProviderId = 'huawei-android' | 'huawei-harmony' | 'github-releases' | 'gitcode-repository'
+export type ProviderId =
+  | 'huawei-android'
+  | 'huawei-harmony'
+  | 'google-play'
+  | 'github-releases'
+  | 'gitcode-repository'
 
 export interface ListingConfig {
   id: string
@@ -10,6 +15,10 @@ export interface ListingConfig {
   commentCredential?: string
   /** GitHub Releases 渠道的仓库，格式 owner/repo。 */
   repository?: string
+  /** Google Play 渠道的安卓包名。 */
+  packageName?: string
+  /** Google Play Console 报表所在的 Cloud Storage 桶。 */
+  reportBucket?: string
   storeUrl?: string
   /** 该 APP 在该商店渠道的统计起点（UTC 日期，含）。早于该日期的数据不读取、不展示。 */
   statsFrom: string
@@ -293,14 +302,16 @@ export interface HuaweiComment {
   id: string
   content: string
   rating: number
-  likes: number
+  likes?: number
   version: string
   phoneType: string
-  countryCode: string
+  countryCode?: string
   dateline: number
   auditState: string | number | null
   replyCount: number
   replies: CommentReply[]
+  title?: string
+  language?: string
 }
 
 export interface CommentSnapshot {
@@ -328,6 +339,71 @@ export interface CommentsResponse {
   generatedAt: string
   app: PublicApp
   listings: CommentListingStats[]
+}
+
+export interface GooglePlayDay {
+  date: string
+  installs: number
+  updates: number
+  uninstalls: number
+  activeDevices: number
+}
+
+export interface GooglePlayDeviceDay extends GooglePlayDay {
+  device: string
+}
+
+export interface GooglePlayReview {
+  id: string
+  submittedAt: number
+  updatedAt: number
+  rating: number
+  title: string
+  text: string
+  device: string
+  language: string
+  appVersionCode: string
+  appVersionName: string
+  developerReply: string | null
+  developerReplyAt: number | null
+}
+
+export interface GooglePlayRatingDay {
+  date: string
+  dailyAverage: number
+  totalAverage: number
+}
+
+export interface GooglePlaySnapshot {
+  schemaVersion: 1
+  listingId: string
+  packageName: string
+  days: GooglePlayDay[]
+  deviceDays: GooglePlayDeviceDay[]
+  reviews: GooglePlayReview[]
+  ratings: GooglePlayRatingDay[]
+  reportMonths: string[]
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+}
+
+export interface GooglePlayListingStats extends PublicListing {
+  packageName: string
+  days: GooglePlayDay[]
+  deviceDays: GooglePlayDeviceDay[]
+  reviews: GooglePlayReview[]
+  ratings: GooglePlayRatingDay[]
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+}
+
+export interface GooglePlayResponse {
+  schemaVersion: 1
+  generatedAt: string
+  app: PublicApp
+  listings: GooglePlayListingStats[]
 }
 
 export interface ApiErrorBody {

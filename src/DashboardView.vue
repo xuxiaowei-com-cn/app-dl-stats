@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import DownloadChart from './components/DownloadChart.vue'
 import ModelStatsView from './components/ModelStatsView.vue'
 import CommentsView from './components/CommentsView.vue'
+import GooglePlayStatsView from './components/GooglePlayStatsView.vue'
 import GithubStatsView from './components/GithubStatsView.vue'
 import GitcodeStatsView from './components/GitcodeStatsView.vue'
 import type { ApiErrorBody, ListingStats, MetaResponse, PublicApp, PublicListing, StatsResponse } from '../shared/types'
@@ -40,6 +41,9 @@ const modelsLoading = ref(false)
 const commentsView = ref<InstanceType<typeof CommentsView> | null>(null)
 const commentsLoading = ref(false)
 const commentsLastSuccessAt = ref<string | null>(null)
+const googlePlayView = ref<InstanceType<typeof GooglePlayStatsView> | null>(null)
+const googlePlayLoading = ref(false)
+const googlePlayLastSuccessAt = ref<string | null>(null)
 const githubView = ref<InstanceType<typeof GithubStatsView> | null>(null)
 const githubLoading = ref(false)
 const githubLastSuccessAt = ref<string | null>(null)
@@ -66,8 +70,9 @@ const presets: Array<{ value: PeriodKey; label: string }> = [
 
 const dimensionOptions: Array<{ value: Dimension; label: string }> = [
   { value: 'date', label: '按日趋势' },
-  { value: 'model', label: '按机型' },
+  { value: 'model', label: '机型 / 设备' },
   { value: 'comments', label: '评论' },
+  { value: 'googleplay', label: 'Google Play' },
   { value: 'github', label: 'GitHub 产物' },
   { value: 'gitcode', label: 'GitCode' },
 ]
@@ -81,9 +86,12 @@ const pageTitle = computed(() =>
 watch(pageTitle, (title) => { document.title = title }, { immediate: true })
 const modelPeriod = computed<PeriodKey>(() => preset.value === 'custom' ? '30d' : preset.value)
 function isListingInDimension(listing: Pick<PublicListing, 'provider'>, dim: Dimension): boolean {
+  if (dim === 'googleplay') return listing.provider === 'google-play'
   if (dim === 'github') return listing.provider === 'github-releases'
   if (dim === 'gitcode') return listing.provider === 'gitcode-repository'
-  return listing.provider === 'huawei-android' || listing.provider === 'huawei-harmony'
+  return listing.provider === 'huawei-android' ||
+    listing.provider === 'huawei-harmony' ||
+    listing.provider === 'google-play'
 }
 const sourceOptions = computed<PublicListing[]>(() => {
   return (stats.value?.app.listings ?? []).filter((listing) => isListingInDimension(listing, dimension.value))
@@ -92,6 +100,50 @@ const activeListings = computed<ListingStats[]>(() => {
   if (stats.value === null) return []
   const ids = new Set(selectedListingIds.value)
   return stats.value.listings.filter((listing) => ids.has(listing.id))
+})
+const hasGooglePlaySelected = computed(() => activeListings.value.some((listing) => listing.provider === 'google-play'))
+const hasHuaweiSelected = computed(() => activeListings.value.some((listing) =>
+  listing.provider === 'huawei-android' || listing.provider === 'huawei-harmony',
+))
+const rangeTimezone = computed(() => {
+  if (dimension.value === 'googleplay') return 'PT'
+  if (dimension.value === 'date' && hasGooglePlaySelected.value) {
+    return hasHuaweiSelected.value ? 'UTC / PT' : 'PT'
+  }
+  return 'UTC'
+})
+const dateMetricLabels = computed(() => {
+  if (!hasGooglePlaySelected.value) {
+    return {
+      total: '总下载',
+      new: '新下载',
+      update: '更新下载',
+      share: '新下载占比',
+      caption: '下载成功次数',
+      chartTitle: '下载趋势',
+      tableTitle: '每日下载',
+    }
+  }
+  if (!hasHuaweiSelected.value) {
+    return {
+      total: '安装事件',
+      new: '安装事件',
+      update: '更新事件',
+      share: '安装事件占比',
+      caption: '安装与更新事件',
+      chartTitle: '安装与更新趋势',
+      tableTitle: '每日安装 / 更新',
+    }
+  }
+  return {
+    total: '下载 / 安装',
+    new: '新下载 / 安装',
+    update: '更新下载 / 更新',
+    share: '新增占比',
+    caption: '下载 / 安装事件',
+    chartTitle: '下载 / 安装趋势',
+    tableTitle: '每日下载 / 安装',
+  }
 })
 const dailyPoints = computed(() => {
   if (stats.value === null) return []
@@ -138,6 +190,7 @@ const headerLastSuccessAt = computed(() => {
   if (dimension.value === 'github') return githubLastSuccessAt.value
   if (dimension.value === 'gitcode') return gitcodeLastSuccessAt.value
   if (dimension.value === 'comments') return commentsLastSuccessAt.value
+  if (dimension.value === 'googleplay') return googlePlayLastSuccessAt.value
   return lastSuccessAt.value
 })
 const syncIssues = computed(() => {
@@ -165,6 +218,7 @@ const tableRows = computed(() => {
       weekday: weekdayUtc(point.date),
       perListing: listings.map((listing, index) => ({
         id: listing.id,
+        provider: listing.provider,
         label: listing.label,
         day: maps[index]?.get(point.date) ?? null,
         inScope: stats.value !== null && point.date >= listing.statsFrom,
@@ -341,9 +395,9 @@ function dimensionHref(next: Dimension): string {
   let period: PeriodKey | 'custom' | undefined
   let from: string | undefined
   let to: string | undefined
-  if (next === 'date' || next === 'model' || next === 'comments') {
+  if (next === 'date' || next === 'model' || next === 'comments' || next === 'googleplay') {
     if (preset.value === 'custom') {
-      if ((next === 'date' || next === 'comments') && stats.value !== null) {
+      if ((next === 'date' || next === 'comments' || next === 'googleplay') && stats.value !== null) {
         period = 'custom'
         from = stats.value.range.from
         to = stats.value.range.to
@@ -406,15 +460,18 @@ async function initialize(): Promise<void> {
     modelsLoading.value = false
     commentsLoading.value = false
     commentsLastSuccessAt.value = null
+    googlePlayLoading.value = false
+    googlePlayLastSuccessAt.value = null
     githubLoading.value = false
     githubLastSuccessAt.value = null
     gitcodeLoading.value = false
     gitcodeLastSuccessAt.value = null
 
-    const customRange = nextDimension === 'date' || nextDimension === 'comments'
+    const customRange = nextDimension === 'date' || nextDimension === 'comments' || nextDimension === 'googleplay'
       ? routeCustomRange(app, routeState.from, routeState.to)
       : null
-    const supportsPeriod = nextDimension === 'date' || nextDimension === 'model' || nextDimension === 'comments'
+    const supportsPeriod = nextDimension === 'date' || nextDimension === 'model' ||
+      nextDimension === 'comments' || nextDimension === 'googleplay'
     const requestedPeriod = isPeriodKey(routeState.period) ? routeState.period : '30d'
     const targetPeriod = supportsPeriod ? requestedPeriod : '30d'
     preset.value = customRange !== null ? 'custom' : targetPeriod
@@ -498,6 +555,8 @@ async function refreshCurrentView(): Promise<void> {
     await gitcodeView.value?.refresh()
   } else if (dimension.value === 'comments') {
     await commentsView.value?.refresh()
+  } else if (dimension.value === 'googleplay') {
+    await googlePlayView.value?.refresh()
   } else {
     await refreshStats()
   }
@@ -511,6 +570,7 @@ function setDimension(next: Dimension): void {
   if (next === 'github') githubLastSuccessAt.value = null
   if (next === 'gitcode') gitcodeLastSuccessAt.value = null
   if (next === 'comments') commentsLastSuccessAt.value = null
+  if (next === 'googleplay') googlePlayLastSuccessAt.value = null
   void writeUrl('push')
 }
 
@@ -532,6 +592,8 @@ async function handleAppChange(event: Event): Promise<void> {
   modelsLoading.value = false
   commentsLoading.value = false
   commentsLastSuccessAt.value = null
+  googlePlayLoading.value = false
+  googlePlayLastSuccessAt.value = null
   githubLoading.value = false
   githubLastSuccessAt.value = null
   gitcodeLoading.value = false
@@ -570,15 +632,27 @@ function listingHasStarted(listing: ListingStats): boolean {
 }
 
 function providerSubtitle(listing: ListingStats): string {
+  if (listing.provider === 'google-play') return 'Google Play · Play Console'
   if (listing.provider === 'github-releases') return 'GitHub · Releases'
   if (listing.provider === 'gitcode-repository') return 'GitCode · 仓库'
   return listing.provider === 'huawei-harmony' ? 'AppGallery · HarmonyOS 5+' : 'AppGallery · Android'
+}
+
+function providerIcon(listing: Pick<PublicListing, 'provider'>): string {
+  if (listing.provider === 'google-play') return 'G'
+  return listing.provider === 'huawei-harmony' ? 'H' : 'A'
+}
+
+function sourceIconClass(listing: Pick<PublicListing, 'provider'>): string {
+  if (listing.provider === 'google-play') return 'source-icon-google'
+  return listing.provider === 'huawei-harmony' ? 'source-icon-harmony' : 'source-icon-android'
 }
 
 function providerDotClass(provider: PublicListing['provider']): string {
   if (provider === 'huawei-harmony') return 'pill-dot-harmony'
   if (provider === 'github-releases') return 'pill-dot-github'
   if (provider === 'gitcode-repository') return 'pill-dot-gitcode'
+  if (provider === 'google-play') return 'pill-dot-google'
   return 'pill-dot-android'
 }
 
@@ -692,8 +766,8 @@ onMounted(() => { void initialize() })
                 >{{ item.label }}</a>
               </div>
             </div>
-            <div v-if="dimension === 'date' || dimension === 'comments'" class="field field-range">
-              <span class="field-label">日期范围 <em>UTC</em></span>
+            <div v-if="dimension === 'date' || dimension === 'comments' || dimension === 'googleplay'" class="field field-range">
+              <span class="field-label">日期范围 <em>{{ rangeTimezone }}</em></span>
               <div class="preset-group" role="group" aria-label="快捷日期范围">
                 <button
                   v-for="item in presets"
@@ -713,11 +787,11 @@ onMounted(() => { void initialize() })
             <button
               class="refresh-button"
               type="button"
-              :disabled="loading || (dimension === 'model' && modelsLoading) || (dimension === 'comments' && commentsLoading) || (dimension === 'github' && githubLoading) || (dimension === 'gitcode' && gitcodeLoading)"
+              :disabled="loading || (dimension === 'model' && modelsLoading) || (dimension === 'comments' && commentsLoading) || (dimension === 'googleplay' && googlePlayLoading) || (dimension === 'github' && githubLoading) || (dimension === 'gitcode' && gitcodeLoading)"
               @click="refreshCurrentView"
             >
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6.3M20 4v7h-7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
-              {{ (loading || modelsLoading || commentsLoading || githubLoading || gitcodeLoading) ? '读取中' : '刷新显示' }}
+              {{ (loading || modelsLoading || commentsLoading || googlePlayLoading || githubLoading || gitcodeLoading) ? '读取中' : '刷新显示' }}
             </button>
           </div>
 
@@ -740,16 +814,16 @@ onMounted(() => { void initialize() })
                 <button v-if="selectedListingIds.length < sourceOptions.length" type="button" class="text-button" @click="selectAllListings">全选</button>
               </div>
             </div>
-            <form v-if="dimension === 'date' || dimension === 'comments'" class="custom-range" @submit.prevent="applyCustomRange">
+            <form v-if="dimension === 'date' || dimension === 'comments' || dimension === 'googleplay'" class="custom-range" @submit.prevent="applyCustomRange">
               <span class="field-label">自选</span>
               <label class="date-input">
-                <span class="sr-only">开始日期（UTC）</span>
-                <input v-model="draftFrom" type="date" :min="earliestAllowed || undefined" :max="draftTo || undefined" aria-label="开始日期（UTC）" />
+                <span class="sr-only">开始日期（{{ rangeTimezone }}）</span>
+                <input v-model="draftFrom" type="date" :min="earliestAllowed || undefined" :max="draftTo || undefined" :aria-label="`开始日期（${rangeTimezone}）`" />
               </label>
               <span class="date-dash">—</span>
               <label class="date-input">
-                <span class="sr-only">结束日期（UTC）</span>
-                <input v-model="draftTo" type="date" :min="draftFrom || earliestAllowed || undefined" aria-label="结束日期（UTC）" />
+                <span class="sr-only">结束日期（{{ rangeTimezone }}）</span>
+                <input v-model="draftTo" type="date" :min="draftFrom || earliestAllowed || undefined" :aria-label="`结束日期（${rangeTimezone}）`" />
               </label>
               <button class="apply-button" type="submit" :disabled="!customRangeIsValid">应用</button>
             </form>
@@ -757,10 +831,10 @@ onMounted(() => { void initialize() })
             <span v-else-if="dimension === 'github'" class="dimension-hint">GitHub 累计数不按日期过滤</span>
             <span v-else class="dimension-hint">GitCode 使用官方返回的统计日期</span>
           </div>
-          <p v-if="rangeError && (dimension === 'date' || dimension === 'comments')" class="field-error" role="alert">{{ rangeError }}</p>
+          <p v-if="rangeError && (dimension === 'date' || dimension === 'comments' || dimension === 'googleplay')" class="field-error" role="alert">{{ rangeError }}</p>
         </section>
 
-        <div v-if="loadError && (dimension === 'date' || dimension === 'comments')" class="alert-banner" role="alert">
+        <div v-if="loadError && (dimension === 'date' || dimension === 'comments' || dimension === 'googleplay')" class="alert-banner" role="alert">
           <strong>这次筛选没有加载成功</strong>
           <span>{{ loadError }}。页面仍显示上一次成功读取的数据。</span>
           <button type="button" class="alert-link" @click="refreshStats">重试</button>
@@ -768,6 +842,10 @@ onMounted(() => { void initialize() })
         <div v-if="issueText && (dimension === 'date' || dimension === 'model')" class="alert-banner warning" role="status">
           <strong>部分渠道最近一次同步未成功</strong>
           <span>{{ issueText }}。统计仍显示最近一次成功同步的数据。</span>
+        </div>
+        <div v-if="dimension === 'date' && hasGooglePlaySelected" class="alert-banner warning" role="status">
+          <strong>Google Play 使用安装 / 更新事件，日期为 PT</strong>
+          <span>与华为“下载成功次数”及 UTC 日期口径不同；同一日期范围按各来源原始报表日期解释，合计仅按当前展示口径汇总。</span>
         </div>
 
         <div v-if="dimension === 'date' && stats.availability.latest === null" class="panel empty-panel">
@@ -781,30 +859,30 @@ onMounted(() => { void initialize() })
           <section class="overview" :class="{ 'is-loading': loading }" :aria-busy="loading">
             <article class="hero-card">
               <div class="hero-topline">
-                <span>{{ rangeLabel }} <span class="hero-sep">/</span> UTC</span>
+                <span>{{ rangeLabel }} <span class="hero-sep">/</span> {{ rangeTimezone }}</span>
                 <span class="hero-channel-count">{{ activeListings.length }} 个渠道</span>
               </div>
               <div class="hero-main">
                 <div class="hero-number-wrap">
                   <div class="hero-number">{{ displayNumber(totals.totalDownloads) }}<span>次</span></div>
-                  <p class="hero-caption">下载成功次数 <span>含更新下载</span></p>
+                  <p class="hero-caption">{{ dateMetricLabels.caption }} <span>含更新</span></p>
                 </div>
                 <div class="hero-ring-wrap">
-                  <div class="hero-ring" :style="newShareStyle" role="img" :aria-label="newShare === null ? '本期新下载占比无数据' : `本期新下载占比 ${newShare}%`">
+                  <div class="hero-ring" :style="newShareStyle" role="img" :aria-label="newShare === null ? `本期${dateMetricLabels.share}无数据` : `本期${dateMetricLabels.share} ${newShare}%`">
                     <div class="hero-ring-inner">
                       <strong>{{ newShare === null ? '—' : `${newShare}%` }}</strong>
-                      <span>新下载占比</span>
+                      <span>{{ dateMetricLabels.share }}</span>
                     </div>
                   </div>
                 </div>
               </div>
               <div class="hero-footer">
                 <div class="hero-metric">
-                  <span><i class="metric-dot metric-dot-new" />新下载</span>
+                  <span><i class="metric-dot metric-dot-new" />{{ dateMetricLabels.new }}</span>
                   <strong>{{ displayNumber(totals.newDownloads) }}</strong>
                 </div>
                 <div class="hero-metric">
-                  <span><i class="metric-dot metric-dot-update" />更新下载</span>
+                  <span><i class="metric-dot metric-dot-update" />{{ dateMetricLabels.update }}</span>
                   <strong>{{ displayNumber(totals.updateDownloads) }}</strong>
                 </div>
                 <div class="hero-days">
@@ -828,8 +906,8 @@ onMounted(() => { void initialize() })
                 @click="toggleListing(listing.id)"
               >
                 <span class="source-head">
-                  <span class="source-icon" :class="listing.provider === 'huawei-harmony' ? 'source-icon-harmony' : 'source-icon-android'">
-                    {{ listing.provider === 'huawei-harmony' ? 'H' : 'A' }}
+                  <span class="source-icon" :class="sourceIconClass(listing)">
+                    {{ providerIcon(listing) }}
                   </span>
                   <span class="source-names">
                     <strong>{{ listing.label }}</strong>
@@ -839,7 +917,7 @@ onMounted(() => { void initialize() })
                 </span>
                 <span class="source-total">{{ listing.daysWithData > 0 ? numberFormat(listing.totals.totalDownloads) : '—' }}<small>次</small></span>
                 <span class="source-breakdown">
-                  新下载 {{ listing.daysWithData > 0 ? numberFormat(listing.totals.newDownloads) : '—' }}
+                  {{ listing.provider === 'google-play' ? '安装' : '新下载' }} {{ listing.daysWithData > 0 ? numberFormat(listing.totals.newDownloads) : '—' }}
                   <span>·</span>
                   更新 {{ listing.daysWithData > 0 ? numberFormat(listing.totals.updateDownloads) : '—' }}
                 </span>
@@ -863,7 +941,7 @@ onMounted(() => { void initialize() })
             <header class="panel-head">
               <div>
                 <p class="eyebrow">TREND / 趋势</p>
-                <h2>下载趋势</h2>
+                <h2>{{ dateMetricLabels.chartTitle }}</h2>
               </div>
               <div class="granularity" role="group" aria-label="图表时间粒度">
                 <button type="button" :class="{ active: granularityMode === 'auto' }" :aria-pressed="granularityMode === 'auto'" @click="granularityMode = 'auto'">自动</button>
@@ -871,7 +949,15 @@ onMounted(() => { void initialize() })
                 <button type="button" :class="{ active: granularityMode === 'month' }" :aria-pressed="granularityMode === 'month'" @click="granularityMode = 'month'">按月</button>
               </div>
             </header>
-            <DownloadChart :points="chartPoints" :granularity="chartGranularity" />
+            <DownloadChart
+              :points="chartPoints"
+              :granularity="chartGranularity"
+              :total-label="dateMetricLabels.total"
+              :new-label="dateMetricLabels.new"
+              :update-label="dateMetricLabels.update"
+              :timezone-label="rangeTimezone"
+              :chart-title="dateMetricLabels.chartTitle"
+            />
             <p class="panel-foot">
               {{ activeListings.length === 0 ? '请至少选择一个渠道。' : '数据点缺失时不连线，也不按 0 处理；按月汇总只累加该月内实际返回的日期。' }}
             </p>
@@ -882,7 +968,7 @@ onMounted(() => { void initialize() })
               <header class="panel-head">
                 <div>
                   <p class="eyebrow">DAILY LEDGER / 明细</p>
-                  <h2>每日下载</h2>
+                  <h2>{{ dateMetricLabels.tableTitle }}</h2>
                 </div>
                 <span class="panel-counter">{{ tableRows.length }} 个日期 · 最新在前</span>
               </header>
@@ -908,7 +994,7 @@ onMounted(() => { void initialize() })
                         </template>
                         <template v-else-if="cell.day">
                           <strong>{{ numberFormat(cell.day.totalDownloads) }}</strong>
-                          <small>新 {{ numberFormat(cell.day.newDownloads) }} · 更 {{ numberFormat(cell.day.updateDownloads) }}</small>
+                          <small>{{ cell.provider === 'google-play' ? '安装' : '新' }} {{ numberFormat(cell.day.newDownloads) }} · {{ cell.provider === 'google-play' ? '更新' : '更' }} {{ numberFormat(cell.day.updateDownloads) }}</small>
                         </template>
                         <span v-else class="dash">—</span>
                       </td>
@@ -932,24 +1018,24 @@ onMounted(() => { void initialize() })
               <ol class="notes-list">
                 <li>
                   <span class="note-index">01</span>
-                  <div><strong>下载成功次数</strong><p>不是去重用户数、设备数或安装量。华为口径下，卸载后再次下载会再计一次。</p></div>
+                  <div><strong>下载 / 安装事件</strong><p>不是去重用户数、设备数或安装量。华为取下载成功次数；Google Play 取 Install events / Update events，其中 Install events 可能包含重复安装。</p></div>
                 </li>
                 <li>
                   <span class="note-index">02</span>
-                  <div><strong>总下载 = 新下载 + 更新下载</strong><p>大数字包含更新下载；想只看首次获取或重新下载，请看“新下载”。</p></div>
+                  <div><strong>合计 = 新下载/安装 + 更新</strong><p>华为为“新下载 + 更新下载”；Google Play 为“Install events + Update events”。两者指标定义并不完全相同。</p></div>
                 </li>
                 <li>
                   <span class="note-index">03</span>
-                  <div><strong>日期是 UTC 自然日</strong><p>同步页显示的是北京时间；两者不是同一个“日界”，所以日期不互相转换。</p></div>
+                  <div><strong>日期按来源：华为 UTC，Google Play PT</strong><p>同一日期范围对每个来源按自己的原始报表日期解释，不互相转换；来源卡片会分别显示缺失天数。</p></div>
                 </li>
                 <li>
                   <span class="note-index">04</span>
-                  <div><strong>没有数据，不等于 0</strong><p>华为报表可能不返回某些日期。页面保留空白并提示缺少天数，不会补零。</p></div>
+                  <div><strong>没有数据，不等于 0</strong><p>华为与 Google Play 报表都可能不返回某些日期。页面保留空白并提示缺少天数，不会补零。</p></div>
                 </li>
               </ol>
               <div class="source-note">
                 <span>数据来源</span>
-                <strong>AppGallery Connect Reports API</strong>
+                <strong>AppGallery Connect Reports API / Google Play Cloud Storage 月报</strong>
                 <p>数据归集在 ESA Edge KV；页面只读取已经汇总好的每日数据。<br />统计起点：{{ stats.listings.map((listing) => `${listing.label} ${formatDateDot(listing.statsFrom)}`).join(' · ') }}</p>
               </div>
             </aside>
@@ -972,6 +1058,15 @@ onMounted(() => { void initialize() })
           :range="stats.range"
           @loading="commentsLoading = $event"
           @sync="commentsLastSuccessAt = $event"
+        />
+        <GooglePlayStatsView
+          v-else-if="dimension === 'googleplay'"
+          ref="googlePlayView"
+          :app-id="selectedAppId"
+          :selected-listing-ids="selectedListingIds"
+          :range="stats.range"
+          @loading="googlePlayLoading = $event"
+          @sync="googlePlayLastSuccessAt = $event"
         />
         <GithubStatsView
           v-else-if="dimension === 'github'"

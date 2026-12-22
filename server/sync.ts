@@ -51,7 +51,8 @@ export function describeSyncError(error: unknown): { code: string; message: stri
     named?.name === 'HuaweiReportError' ||
     named?.name === 'GithubReportError' ||
     named?.name === 'GitcodeReportError' ||
-    named?.name === 'CommentReportError'
+    named?.name === 'CommentReportError' ||
+    named?.name === 'GooglePlayReportError'
   ) {
     return {
       code: typeof named.code === 'string' ? named.code : 'huawei_report_error',

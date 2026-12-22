@@ -37,6 +37,16 @@
           "storeUrl": "https://github.com/xuxiaowei-io/discourse-app-release/releases"
         },
         {
+          "id": "forum-dock-google-play",
+          "provider": "google-play",
+          "label": "Google Play",
+          "packageName": "io.xuxiaowei.android",
+          "credential": "google-play-reports-reader",
+          "reportBucket": "pubsite_prod_5347494684247700783",
+          "statsFrom": "2026-11-01",
+          "storeUrl": "https://play.google.com/store/apps/details?id=io.xuxiaowei.android"
+        },
+        {
           "id": "forum-dock-gitcode-repository",
           "provider": "gitcode-repository",
           "label": "GitCode 仓库",

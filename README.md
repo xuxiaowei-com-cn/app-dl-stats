@@ -6,16 +6,17 @@
 
 - 华为安卓、华为鸿蒙的官方「下载安装」按日报表；
 - 多 APP、多渠道配置，渠道可以多选作为数据来源；
-- ECharts 折线图：总下载、新下载、更新下载，缺失日期断线；
+- ECharts 折线图：下载 / 安装、新下载 / 安装、更新，缺失日期断线；
 - 页面顶部和渠道卡片显示**最后成功同步日期**（北京时间），另有失败状态；
-- 华为鸿蒙按机型统计：近 7 / 30 / 90 / 365 天、全部已同步；
-- 华为安卓、华为鸿蒙应用市场评论：评分分布、评论内容、开发者回复与日期筛选；
+- 机型 / 设备：华为鸿蒙和 Google Play，近 7 / 30 / 90 / 365 天、全部已同步；
+- 应用商店评论：华为安卓、华为鸿蒙、Google Play 的评分分布、评论内容、开发者回复与日期筛选；
+- Google Play 安装、设备、评分和评论：Google Play Console 月度报表、评分和评论；
 - GitHub Releases 产物下载：按仓库、Release、产物展示累计下载次数，可按平台筛选；
 - GitCode 仓库下载：按日展示官方仓库下载使用量、累计量与历史趋势；
 - 受 HMAC 保护的同步入口、历史回填和定时任务调用脚本；
 - 公开的只读统计 API，密钥不会下发到浏览器。
 
-> 已接入华为安卓、华为鸿蒙、华为应用市场评论、GitHub Releases 和 GitCode 仓库；iOS、Google Play 等后续通过适配器增加。
+> 已接入华为安卓、华为鸿蒙、应用商店评论、Google Play、GitHub Releases 和 GitCode 仓库；iOS 等后续通过适配器增加。
 
 ## 页面 URL
 
@@ -24,34 +25,39 @@
 | 维度 | 路径 |
 | --- | --- |
 | 按日趋势 | `/` |
-| 按机型 | `/models` |
+| 机型 / 设备 | `/models` |
 | 评论 | `/comments` |
+| Google Play | `/google-play` |
 | GitHub 产物 | `/github` |
 | GitCode | `/gitcode` |
 
 - `app=<应用 ID>`，例如 `forum-dock`。
-- `period=7d|30d|90d|365d|all`，用于按日趋势、按机型和评论。
-- `channels=<渠道 ID>,<渠道 ID>`，例如 `forum-dock-huawei-android,forum-dock-huawei-harmony`；全不选可用空值 `channels=` 表示。
-- 自定义日期区间使用 `from` / `to`，与 `period` 互斥；按日趋势和评论支持自定义区间。
+- `period=7d|30d|90d|365d|all`，用于按日趋势、机型 / 设备、评论和 Google Play。
+- `channels=<渠道 ID>,<渠道 ID>`，例如 `forum-dock-huawei-android,forum-dock-huawei-harmony,forum-dock-google-play`；全不选可用空值 `channels=` 表示。
+- 自定义日期区间使用 `from` / `to`，与 `period` 互斥；按日趋势、评论和 Google Play 支持自定义区间。
 
 默认状态不写进 URL：默认应用、近 30 天、当前视图全选渠道都不带参数。例如：
 
 ```text
 按日趋势（默认）：https://app.xuxiaowei.com.cn/
-按机型、近 90 天、仅华为鸿蒙：
+机型 / 设备、近 90 天、仅华为鸿蒙：
 https://app.xuxiaowei.com.cn/models?period=90d&channels=forum-dock-huawei-harmony
-华为应用市场评论：https://app.xuxiaowei.com.cn/comments
+应用商店评论：https://app.xuxiaowei.com.cn/comments
+Google Play：https://app.xuxiaowei.com.cn/google-play
 GitHub 产物：https://app.xuxiaowei.com.cn/github
 GitCode：https://app.xuxiaowei.com.cn/gitcode
 ```
 
-页面刷新、复制链接和浏览器前进后退都会恢复对应状态；`/daily` 是 `/` 的别名，未知路径回到默认按日趋势。GitHub / GitCode 视图不带 `period`。
+页面刷新、复制链接和浏览器前进后退都会恢复对应状态；`/daily` 是 `/` 的别名，`/googleplay` 是 `/google-play` 的别名，未知路径回到默认按日趋势。GitHub / GitCode 视图不带 `period`。
+首页按日趋势的渠道现在包含华为安卓、华为鸿蒙和 Google Play；机型 / 设备和评论也把 Google Play 作为可选渠道。Google Play 详情页和首页中的 Google Play 日期按报表原始日期 PT 解释，华为日期按 UTC；评论页统一使用 UTC。
 
 ![按日下载趋势和最后同步日期](docs/dashboard.png)
 
-![华为鸿蒙机型分布](docs/models.png)
+![机型 / 设备分布](docs/models.png)
 
-![华为应用市场评论](docs/comments.png)
+![应用商店评论](docs/comments.png)
+
+![Google Play 安装、设备、评分和评论](docs/google-play.png)
 
 ![GitHub Releases 产物下载](docs/github.png)
 
@@ -65,17 +71,20 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 | GitHub 来源 | `GET /repos/{owner}/{repo}/releases` 返回的 `assets[].download_count`；包含正常与预发布版本，排除草稿 |
 | GitCode 来源 | `GET /api/v5/repos/{owner}/{repo}/download_statistics` 返回的 `today_dl_cnt` / `total_dl_cnt` |
 | 评论来源 | 华为 AppGallery Comments API；安卓 `/api/reviews/v1/manage/dev/reviews`，鸿蒙 `/api/marketing-api/v2/reviews/manage/dev/reviews` |
-| 主指标 | 下载成功次数 = 新下载成功次数 + 更新下载成功次数 |
+| Google Play 来源 | Google Play Console 私有 Cloud Storage 月度报表：`stats/installs/*`、`stats/ratings/*`、`reviews/*` |
+| 主指标 | 华为：下载成功次数 = 新下载 + 更新下载；Google Play 在首页按 install / update events 归入“新增/安装”和“更新”，合计 = 两者之和。口径不完全相同，需按来源解读 |
 | 不是 | 去重用户数、设备数、安装量、DAU |
-| 日期 | 保留华为返回的 UTC 自然日；页面中的“最后成功同步”时间按北京时间显示 |
+| 日期 | 华为按 UTC 自然日；Google Play 按太平洋时间（PT）；页面中的“最后成功同步”时间按北京时间显示 |
 | 缺失 | 未返回的日期是未知，不当作 0。只有报表明确返回的 0 才显示 0 |
 | 重复下载 | 华为口径下，卸载后重新下载会再计一次 |
-| 历史 | 鸿蒙 2024-08-30 之前的数据会返回全 0 行，这类历史无效，代码拒绝该区间。当前配置中两个渠道的统计起点均为 2026-10-08 |
+| 历史 | 鸿蒙 2024-08-30 之前的数据会返回全 0 行，这类历史无效，代码拒绝该区间。当前配置中两个华为渠道的统计起点为 2026-10-08，Google Play 为 2026-11-01 |
 | 更新 | 同步使用按日期覆盖。重复同步同一日期不会累加；历史数据会随每次查询被最新报表修订 |
 
-### 机型维度
+### 机型 / 设备
 
 华为鸿蒙 5+ 的下载安装报表支持 `groupBy=deviceName`。该接口返回的是**查询区间内的机型汇总**，不是“每天 × 每机型”，所以无法从按日数据推算。
+
+Google Play 的 `stats/installs/..._device.csv` 是“每天 × 设备代号”的月报数据，可以按同样的 7 / 30 / 90 / 365 天和全部窗口汇总。Google Play 的窗口按它自己的最新报告日结束（当前为 12-18），华为窗口按华为最新数据日结束（当前为 12-21）；页面同时选中多个来源时分别显示各自的日期范围。
 
 本项目的处理方式：
 
@@ -85,11 +94,13 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 - 空机型名归入“（未命名机型）”，保留官方机型名里的未转义引号；
 - 官方会返回下载为 0 的机型行。KV 中保留原始行，页面只展示有下载的机型；
 - 机型合计与同一区间按日合计在真实数据上做过交叉核对；
-- **华为安卓 / HarmonyOS 3.1/4.0 及以下的下载安装报表只支持 `date`，没有机型维度**，页面会明确提示，而不是用其他指标替代。
+- **华为安卓 / HarmonyOS 3.1/4.0 及以下的下载安装报表只支持 `date`，没有机型维度**，页面会明确提示，而不是用其他指标替代；
+- Google Play 的设备代号（如 `houji`、`pudding`、`unknown`）不是市场商品名；`unknown` 显示为“未知设备”。华为与 Google Play 的设备不会按同名合并且来源标签会保留在列表中；
+- 对 Google Play，设备页的“新下载 / 安装”取 `Install events`，“更新”取 `Update events`，合计为两者之和；它不等同于华为的下载成功次数。
 
 ### “数据来源”选择
 
-筛选区的“渠道”按钮可以组合选择华为安卓 / 华为鸿蒙，影响总览、折线图和每日明细。机型视图只汇总支持机型维度的已选渠道，并在同时选择安卓时显示提示。
+筛选区的“渠道”按钮可以组合选择华为安卓 / 华为鸿蒙 / Google Play，影响总览、折线图和每日明细。首页的下载 / 安装趋势会按每个来源的原始日期把它们放在同一日期轴上；华为 UTC 与 Google Play PT 并不互相转换，页面会在日期标签和口径中明确提示。机型 / 设备、评论视图只汇总支持对应能力的已选渠道（不支持华为安卓的机型维度），并在同时选择安卓时显示提示。
 
 ### GitHub Releases 产物
 
@@ -132,14 +143,14 @@ GitCode 官方口径是**仓库级下载使用量**：包含 Clone、Pull、zip 
 
 该接口当前可匿名调用，不需要凭证；如后续受限再配置访问 Token。
 
-### 华为应用市场评论
+### 应用商店评论（华为 + Google Play）
 
-页面新增「评论」统计维度，分别调用华为 Comments API 的安卓和鸿蒙版本，展示：
+「评论」统计维度读取华为 Comments API 的安卓、鸿蒙版本，以及 Google Play 的月度 `reviews` CSV，展示：
 
 - 当前 UTC 日期范围内的评论数、平均评分和评分分布；
-- 评论内容、评分、版本、机型、国家/地区、点赞数；
+- 评论内容、评分、版本、机型 / 设备代号、国家/地区、语言、点赞数（按来源可用字段展示）；
 - 开发者回复内容与回复时间；
-- 可按评分筛选，也可搜索评论内容、版本或机型；支持切换日期范围和渠道。
+- 可按评分筛选，也可搜索评论内容、标题、版本、机型或设备；支持切换日期范围和渠道。
 
 评论使用**独立的 API 客户端凭据**，不与下载报表的华为服务账号共用：
 
@@ -147,11 +158,48 @@ GitCode 官方口径是**仓库级下载使用量**：包含 Clone、Pull、zip 
 - 对应环境变量是 `HUAWEI_COMMENT_CREDENTIAL_HUAWEI_COMMENT_MAIN`，值为 API 客户端 JSON：`{"client_id":"…","client_secret":"…"}`；
 - Comments API 只支持 API 客户端方式；`comments` 相关接口还依赖 Marketing API 白名单权限。如果返回错误码 `20770002`，需要先申请开通 Marketing API；
 - 评论同步从该渠道的 `statsFrom` 开始到当前时间，按 150 天拆分（低于华为 6 个月的限制），每次拉取 100 条并自动翻页；有开发者回复的评论会再读取回复详情；
-- 当前只同步中国区（`CN`）评论。评论时间按 UTC 展示和筛选，与页面日期范围一致。
+- 华为评论只同步中国区（`CN`）；Google Play 的月度评论没有国家/地区字段，按全部已同步评论展示；
+- 评论时间统一按 UTC 展示和筛选：华为 `dateline` 本身是 UTC，Google Play 的提交时间戳从 UTC 转换；Google Play 详情页的安装数据仍按 PT；
+- Google Play 评论沿用其服务账号 `credential` 从月度 `reviews` CSV 读取，不使用华为的 `commentCredential`。Google Play 评论没有点赞数、国家/地区等字段，缺失字段不显示、不按 0 处理；题名和语言字段则仅在 Google Play 评论显示。
 
 评论快照单独保存在 KV 的 `dlstats_v1_<listingId>_comments`，不并入下载次数，也不参与按日统计。
 
 页面上的平均评分和评分分布按当前日期范围内的评论样本计算，不是应用市场官方总评分；评论数也不等同于安装量。
+
+### Google Play 安装、设备、评分和评论
+
+页面保留独立的「Google Play」统计维度，同时把 Google Play 作为渠道接入了首页、机型 / 设备和评论。Google Play 详情页读取 Google Play Console 的私有 Cloud Storage 报表桶，当前配置：
+
+- 包名 `io.xuxiaowei.android`；
+- 报表桶 `pubsite_prod_5347494684247700783`（开发者 ID `5347494684247700783`）；
+- 统计起点 `2026-11-01`；
+- 使用服务账号 `io-xuxiaowei-android-dl@xuxiaowei-io.iam.gserviceaccount.com`，通过 RS256 JWT 换取只读 Cloud Storage 的 OAuth access token。
+
+读取的报表文件：
+
+| 文件 | 用途 |
+| --- | --- |
+| `stats/installs/installs_<包名>_yyyyMM_overview.csv` | 每日安装、更新、卸载和活跃设备 |
+| `stats/installs/installs_<包名>_yyyyMM_device.csv` | 按设备代号的安装、更新、卸载和活跃设备 |
+| `stats/ratings/ratings_<包名>_yyyyMM_overview.csv` | 每日平均评分、平均总评分 |
+| `reviews/reviews_<包名>_yyyyMM.csv` | 月度评论、星级、设备、语言和开发者回复 |
+
+Google Play 详情页展示当前日期范围（PT）内的安装事件、更新事件、卸载事件、最新活跃设备数、官方平均评分、设备分布、评论和评论样本均分。设备按最新报告日的 `Active Device Installs` 排序；`Device` 是 Google Play 返回的设备代号，可能为 `unknown`，不是完整的市场机型名。
+
+首页按日趋势复用 Google Play 快照：`Install events` 作为“新下载 / 安装”序列，`Update events` 作为“更新下载 / 更新”序列，合计为两者之和；日期保留为 Google Play 的 PT 原始日。首页会显示 `UTC / PT` 日期提示，并注明与华为“下载成功次数”口径不同；缺失日期保持空白，不按 0 处理。机型 / 设备页按 Google Play 自己的最新报告日生成 7 / 30 / 90 / 365 天和全部窗口；评论页把 Google Play 评论的提交时间转换为 UTC 后与华为评论合并。
+
+口径和边界：
+
+- Google Play 报表用“安装（installs）”，不是去重用户数或下载次数。安装事件包含重复安装；页面不把安装量、更新量、卸载量相加成“用户数”；
+- 安装报表原始日期是太平洋时间（PT）：Google Play 详情页的日期范围和设备窗口按 PT；首页同时展示华为 UTC 和 Google Play PT 日期，不把它们当成同一个日界；评论页统一按 UTC 展示和筛选 Google 评论；
+- 月报每日采集，通常 **3–7 天**后发布到当月 CSV；当月文件会持续更新。当前实测最新安装数据日比页面日期范围的最新日更早，页面会单独显示“最新报告日”；
+- 设备 CSV 是 Google Play 的设备代号；`unknown` 原样归为“未知设备”；
+- 评论目前使用月度 `reviews_*.csv`（含 `Review Title`、`Review Text`、星级、设备、语言、提交时间、开发者回复、Review Link）。Google Play 的 Reply to Reviews API 只能取最近一周创建或修改的评论，不作为历史来源；评论 CSV 不包含 `reviews.list` 的 `deviceMetadata` 等扩展信息；
+- 评分报表只给每日/总平均分，不提供星级分布；
+- 报表桶还存在 `store_performance` 文件，暂未接入页面；
+- 独立的 Google Play 详情页保留；首页、机型 / 设备和评论中的 Google Play 渠道分别标注来源，首页汇总不能当成同一去重指标或跨商店统一口径。
+
+同步快照单独保存在 KV 的 `dlstats_v1_<listingId>_googleplay`，不改变华为按日数据。
 
 ## 结构
 
@@ -162,12 +210,13 @@ ESA Pages（dist/）
         ├─ GET  /api/stats
         ├─ GET  /api/models
         ├─ GET  /api/comments
+        ├─ GET  /api/googleplay
         ├─ GET  /api/github
         ├─ GET  /api/gitcode
         ├─ GET  /api/health
         └─ POST /internal/sync  ← HMAC
                  │
-   华为官方 Reports API / GitHub Releases API / GitCode API → 校验 / 规范化
+   华为官方 Reports API / Google Play Cloud Storage / GitHub Releases API / GitCode API → 校验 / 规范化
                  │
           ESA Edge KV
 ```
@@ -182,6 +231,8 @@ ESA Pages（dist/）
 | --- | --- |
 | `dlstats_v1_<listingId>` | 全部按日数据、最后尝试/成功时间、最后错误 |
 | `dlstats_v1_<listingId>_devices` | 鸿蒙机型快照（按窗口 key 保存） |
+| `dlstats_v1_<listingId>_comments` | 华为评论、开发者回复和同步状态 |
+| `dlstats_v1_<listingId>_googleplay` | Google Play 安装、设备、评分、评论和同步状态 |
 | `dlstats_v1_<listingId>_github` | GitHub Release / 产物累计下载、每日累计快照和同步状态 |
 | `dlstats_v1_<listingId>_gitcode` | GitCode 每日新增、累计下载和同步状态 |
 
@@ -198,7 +249,7 @@ pnpm install
 pnpm test
 ```
 
-### 用真实华为接口填充本机数据
+### 用真实接口填充本机数据
 
 密钥通过环境变量或文件路径传入，不会写进 KV：
 
@@ -211,6 +262,8 @@ pnpm local:seed -- --models
 第一次会按 ≤180 天拆段，拉取两个渠道的全部历史；以后再执行不带参数的命令，只拉最近 7 天。`--models` 会依次同步 5 个鸿蒙机型窗口（仅鸿蒙）。本机数据保存在被 `.gitignore` 忽略的 `.local/kv.json`，同时生成供 ESA CLI 本地运行时使用的 `kv.json`。
 
 GitHub 和 GitCode 数据可以分别用 `pnpm local:seed -- --github`（可选 `GITHUB_TOKEN`）和 `pnpm local:seed -- --gitcode` 同步；这两个开关也可以同时传。它们仍会顺带拉取华为的日常增量，需要本机提供华为凭证。
+
+Google Play 数据用 `pnpm local:seed -- --googleplay` 同步。可使用 `GOOGLE_PLAY_SERVICE_ACCOUNT_FILE` 指向服务账号 JSON 文件，或把 `GOOGLE_PLAY_CREDENTIAL_<名称>` 设为同一份 JSON；它同样会顺带拉取华为日常增量。真实的 Google Play 数据同步需要能访问 Google OAuth 与 `storage.googleapis.com`（本机通过代理时设置 `HTTPS_PROXY` 和 `NODE_USE_ENV_PROXY=1`）。
 
 ### 本地看板
 
@@ -230,10 +283,13 @@ pnpm dev:local
 - `apps[].name`：页面标题；
 - `listings[].id`：渠道全局唯一 ID，决定 KV key；
 - `listings[].provider`：`huawei-android` 或 `huawei-harmony`；
+- `listings[].provider` 也可以为 `google-play`；此时填写 `packageName`、`reportBucket` 和 `credential`，不填 `appId`；
 - `listings[].provider` 也可以为 `github-releases`；此时填写 `repository`（`owner/repo`），不填 `appId` / `credential`；
 - `listings[].provider` 也可以为 `gitcode-repository`；同样填写 `repository`（`owner/repo`），不填 `appId` / `credential`；
 - `listings[].appId`：AppGallery Connect 的 appId（纯数字或控制台展示的 `C` 前缀数字）；不是 Android 包名；
-- `listings[].credential`：凭证引用，例如 `huawei-main`；
+- `listings[].credential`：服务账号凭证引用，例如 `huawei-main` 或 `google-play-reports-reader`；华为映射到 `HUAWEI_CREDENTIAL_<名称>`，Google Play 映射到 `GOOGLE_PLAY_CREDENTIAL_<名称>`；
+- `listings[].packageName`：Google Play 的 Android 包名，例如 `io.xuxiaowei.android`；
+- `listings[].reportBucket`：Google Play Console 报表所在的 Cloud Storage 桶，例如 `pubsite_prod_5347494684247700783`；
 - `listings[].commentCredential`：可选的评论 API 客户端凭据引用，例如 `huawei-comment-main`；只能配置在华为渠道，且与下载报表的 `credential` 相互独立；
 - `listings[].statsFrom`：**必填**，该 APP 在该商店渠道的起始统计日期（UTC，含当日），例如 `2026-10-08`。早于它不回填、不展示；请求、日期选择和机型窗口都会受它约束。华为鸿蒙不允许早于报表实际可用的 `2024-08-30`；
 - `listings[].storeUrl`：可选；
@@ -243,7 +299,7 @@ pnpm dev:local
 
 渠道级详细数据与机型统计的刷新方式不同：改完配置后运行 `pnpm build` 并重新部署。
 
-当前配置中，应用内部 ID 为 `forum-dock`，华为安卓、华为鸿蒙、GitHub Releases 和 GitCode 的 `statsFrom` 均为 `2026-10-08`。如需把某商店从某天开始纳入统计，修改对应 listing 的 `statsFrom` 后重新部署并重新同步；KV 里更早的旧行会被 API 过滤，不会出现在看板和统计里。历史回填脚本首次也会从该日期开始。同步成功时也会清理华为渠道早于 `statsFrom` 的旧按日行；GitHub 的累计值不能按起始日切割，`statsFrom` 只用于过滤观测日期；GitCode 则按日期过滤每日统计。
+当前配置中，应用内部 ID 为 `forum-dock`，华为安卓、华为鸿蒙、GitHub Releases 和 GitCode 的 `statsFrom` 均为 `2026-10-08`，Google Play 为 `2026-11-01`。如需把某商店从某天开始纳入统计，修改对应 listing 的 `statsFrom` 后重新部署并重新同步；KV 里更早的旧行会被 API 过滤，不会出现在看板和统计里。历史回填脚本首次也会从该日期开始。同步成功时也会清理华为渠道早于 `statsFrom` 的旧按日行；GitHub 的累计值不能按起始日切割，`statsFrom` 只用于过滤观测日期；GitCode 和 Google Play 则按日期过滤每日统计。
 
 ## 密钥和函数变量
 
@@ -253,6 +309,7 @@ pnpm dev:local
 | --- | --- | --- |
 | `HUAWEI_CREDENTIAL_HUAWEI_MAIN` | 是 | 华为服务账号 `private.json` 的完整 JSON 内容。`huawei-main` 映射到这个名称；换成别的引用时把结尾改成大写下划线 |
 | `HUAWEI_COMMENT_CREDENTIAL_HUAWEI_COMMENT_MAIN` | 启用评论时必填 | 华为 Comments API 客户端凭据 JSON：`{"client_id":"…","client_secret":"…"}`。`huawei-comment-main` 映射到这个名称；这是 API 客户端，不是下载报表的服务账号 |
+| `GOOGLE_PLAY_CREDENTIAL_GOOGLE_PLAY_REPORTS_READER` | 启用 Google Play 时必填 | Google Play 服务账号 JSON（`type: service_account`，含 `client_email`、`private_key`、`private_key_id`、`token_uri`）。`google-play-reports-reader` 映射到这个名称；权限只需能读指定报表桶 |
 | `SYNC_HMAC_SECRET` | 是 | 调用 `/internal/sync` 的独立 HMAC 密钥，不要与华为私钥相同 |
 | `GITHUB_TOKEN` | 否，建议 | GitHub Token，仅用于提高 GitHub API 限流额度；细粒度只读 `Contents` 即可 |
 | `KV_NAMESPACE` | 否 | 默认 `app-dl-stats`；ESA 控制台里实际创建的 KV 命名空间名称 |
@@ -261,7 +318,9 @@ pnpm dev:local
 
 评论凭据在 AppGallery Connect 的 API 客户端中创建（注意不是服务账号凭证）；角色「运营」即可读取评论。Comments API 另需开通 Marketing API 权限，否则会返回 `20770002`。
 
-**本机脚本**也识别 `HUAWEI_SERVICE_ACCOUNT_FILE`（`private.json` 路径），或与线上同名的变量。密钥只在函数/脚本进程内使用；不会进入公开 API、KV、日志或错误消息。同步失败的公开状态只保留通用错误说明，不保存 token、签名 fileURL。
+Google Play 使用服务账号的 JSON 密钥，通过 Google OAuth 的 JWT bearer 流程换取只读 Cloud Storage 的 access token；不需要启用 Play Developer Reporting API（该 API 只包含 vitals 数据，不含安装量）。
+
+**本机脚本**也识别 `HUAWEI_SERVICE_ACCOUNT_FILE`（华为 `private.json` 路径）、`GOOGLE_PLAY_SERVICE_ACCOUNT_FILE`（Google Play 服务账号 JSON 路径），或与线上同名的变量。密钥只在函数/脚本进程内使用；不会进入公开 API、KV、日志或错误消息。同步失败的公开状态只保留通用错误说明，不保存 token、签名 fileURL。
 
 ## 同步入口
 
@@ -328,6 +387,17 @@ GitCode 仓库下载同步请求体：
 - 需要该渠道配置 `commentCredential`，并存在对应的 `HUAWEI_COMMENT_CREDENTIAL_<名称>` JSON 变量；
 - 评论快照独立存储，不会改变华为下载报表数据。
 
+Google Play 数据同步请求体：
+
+```json
+{ "listingId": "forum-dock-google-play", "dimension": "googleplay" }
+```
+
+- 不接受 `from`、`to`、`window`；服务器从该渠道 `statsFrom` 开始列出报表桶里的月度 CSV，重新读取 `installs`（overview、device）、`ratings`（overview）和 `reviews`；
+- 需要该渠道配置 `credential`，并存在对应的 `GOOGLE_PLAY_CREDENTIAL_<名称>`（或本机 `GOOGLE_PLAY_SERVICE_ACCOUNT_FILE`）；
+- 读取的是 Google Play Console 私有 Cloud Storage 中的报表桶，不走 Google Play 公开网页，也不使用只返回最近一周的 Reply to Reviews API；
+- 同步成功保存独立快照，不改变华为、GitHub 或 GitCode 数据。
+
 ### 本机/CI 触发脚本
 
 需要 Node.js 和本项目代码；只把 `SYNC_HMAC_SECRET` 放进环境变量，不放进命令行。
@@ -353,12 +423,15 @@ pnpm sync:trigger -- --listing forum-dock-github-releases --dimension github
 # GitCode 仓库下载按日统计
 pnpm sync:trigger -- --listing forum-dock-gitcode-repository --dimension gitcode
 
-# 华为应用市场评论（安卓和鸿蒙各同步一次）
+# 应用商店评论：华为安卓和鸿蒙各同步一次（Google Play 评论随其月报同步）
 pnpm sync:trigger -- --listing forum-dock-huawei-android --dimension comments
 pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension comments
+
+# Google Play 安装、设备、评分和评论
+pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay
 ```
 
-脚本收到 `202` 后会轮询 `/api/stats`、`/api/models`、`/api/comments`、`/api/github` 或 `/api/gitcode` 的 `lastAttemptAt` 直到确认任务写入 KV（或看到错误）。`--no-wait` 只接收 `202` 就返回，此时不会自动拆大区间。
+脚本收到 `202` 后会轮询 `/api/stats`、`/api/models`、`/api/comments`、`/api/googleplay`、`/api/github` 或 `/api/gitcode` 的 `lastAttemptAt` 直到确认任务写入 KV（或看到错误）。`--no-wait` 只接收 `202` 就返回，此时不会自动拆大区间。
 
 ### 定时任务
 
@@ -370,6 +443,7 @@ pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension comments
 4. 每天额外调用一次 GitHub 产物同步（`--dimension github --listing forum-dock-github-releases`），以保存新的累计快照；该调用会消耗 1 次 GitHub API 请求（仓库超过 100 个 Release 时每页 1 次）。
 5. 每天额外调用一次 GitCode 仓库下载同步（`--dimension gitcode --listing forum-dock-gitcode-repository`），保存当日新增和累计；官方日期更新后执行即可。
 6. 每天额外调用一次评论同步（`--dimension comments --app forum-dock`），同时更新两个华为渠道的评论快照。
+7. 每天额外调用一次 Google Play 数据同步（`--dimension googleplay --listing forum-dock-google-play`），重新读取安装、设备、评分和评论月报。
 
 页面接口是只读的，不能从页面触发需要凭证的同步。同步接口的 HMAC 密钥必须只放在调度器的秘密变量里。
 
@@ -395,6 +469,8 @@ pnpm build
    pnpm exec esa-cli secret put SYNC_HMAC_SECRET -e production --stdin < .local/sync-secret
    # 评论 API 客户端凭据（JSON 需包含 client_id、client_secret）
    pnpm exec esa-cli secret put HUAWEI_COMMENT_CREDENTIAL_HUAWEI_COMMENT_MAIN -e production --stdin < /path/to/huawei-comment-client.json
+   # Google Play 服务账号 JSON
+   pnpm exec esa-cli secret put GOOGLE_PLAY_CREDENTIAL_GOOGLE_PLAY_REPORTS_READER -e production --stdin < /path/to/google-play-reports-reader.json
    # 可选但建议：细粒度只读 Contents 的 GitHub Token
    printf '%s' "$GITHUB_TOKEN" | pnpm exec esa-cli secret put GITHUB_TOKEN -e production --stdin
    ```
@@ -420,6 +496,7 @@ pnpm build
    pnpm sync:trigger -- --listing forum-dock-github-releases --dimension github
    pnpm sync:trigger -- --listing forum-dock-gitcode-repository --dimension gitcode
    pnpm sync:trigger -- --app forum-dock --dimension comments
+   pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay
    ```
 
 首次日期回填是每 180 天一段，等上一段写入后再继续，避免覆盖并发写入。KV 传播最长约 300 秒；完成一段后页面可能短暂不显示新数据，刷新即可看到。
@@ -438,15 +515,16 @@ pnpm build
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/meta` | 应用、渠道（不含 appId、凭证引用、私钥、storeUrl 以外无敏感信息） |
-| GET | `/api/stats?app=forum-dock&from=YYYY-MM-DD&to=YYYY-MM-DD` | 按日明细和渠道合计；无 `from/to` 时默认最近 30 天，以最新有数据日期为终点 |
-| GET | `/api/models?app=forum-dock` | 机型快照，包括不支持机型维度的安卓渠道（`supported:false`） |
-| GET | `/api/comments?app=forum-dock` | 华为安卓/鸿蒙评论快照、评分分布与同步状态；不含评论凭据引用 |
+| GET | `/api/stats?app=forum-dock&from=YYYY-MM-DD&to=YYYY-MM-DD` | 按日明细和渠道合计（华为 + Google Play 映射）；无 `from/to` 时默认最近 30 天，以有数据的最新日期为终点 |
+| GET | `/api/models?app=forum-dock` | 机型 / 设备快照；支持华为鸿蒙和 Google Play，不支持机型维度的渠道为 `supported:false` |
+| GET | `/api/comments?app=forum-dock` | 华为安卓、华为鸿蒙与 Google Play 评论、评分和同步状态；不含凭据引用 |
+| GET | `/api/googleplay?app=forum-dock` | Google Play 安装、设备、评分、评论和同步状态；不含服务账号信息 |
 | GET | `/api/github?app=forum-dock` | GitHub Release、产物累计下载和累计快照记录 |
 | GET | `/api/gitcode?app=forum-dock` | GitCode 仓库每日下载使用量、累计量和同步状态 |
 | GET | `/api/health` | 运行状态和服务器时间，不访问 KV |
 | POST | `/internal/sync` | HMAC 保护的同步入口；见上 |
 
-`StatsResponse` 中每个渠道带 `lastAttemptAt`、`lastSuccessAt`、`lastError`；页面顶部的“最后成功同步”按当前视图取对应渠道的 `lastSuccessAt` 最大值，以北京时间显示。华为渠道卡片显示各自的最后成功同步时间，评论、GitHub 和 GitCode 视图也分别显示最后同步时间。
+`StatsResponse` 中每个渠道带 `lastAttemptAt`、`lastSuccessAt`、`lastError`；页面顶部的“最后成功同步”按当前视图取对应渠道的 `lastSuccessAt` 最大值，以北京时间显示。华为渠道卡片显示各自的最后成功同步时间，评论、Google Play、GitHub 和 GitCode 视图也分别显示最后同步时间。
 
 ## 测试
 
@@ -456,7 +534,7 @@ pnpm typecheck
 pnpm build
 ```
 
-测试不调用外部服务（评论、GitHub、GitCode 都通过模拟响应覆盖，包括分页、日期范围拆分、失败保留和 API 路由）。真实华为接口的只读联调用上面 `local:seed` 完成，密钥只来自环境变量。已验证 2024-08-30 至 2026-12-21 的华为安卓/鸿蒙接口、鸿蒙机型 5 个窗口、华为评论两套接口，以及机型合计与同区间按日合计一致。
+测试不调用外部服务（评论、Google Play、GitHub、GitCode 都通过模拟响应覆盖，包括分页、日期范围拆分、失败保留和 API 路由）。真实华为接口的只读联调用上面 `local:seed` 完成，密钥只来自环境变量。已验证 2024-08-30 至 2026-12-21 的华为安卓/鸿蒙接口、鸿蒙机型 5 个窗口、华为评论两套接口、Google Play 的安装/设备/评分/评论报表，以及机型合计与同区间按日合计一致。
 
 ### 验证边界
 

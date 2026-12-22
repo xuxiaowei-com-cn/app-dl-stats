@@ -15,7 +15,7 @@ function showHelp(): void {
     '  --listing <listingId>     只同步一个渠道（可省略）',
     '  --from <YYYY-MM-DD>       日期同步开始日（UTC，含）；必须与 --to 同时给',
     '  --to <YYYY-MM-DD>         日期同步结束日（UTC，含）',
-    '  --dimension <date|model|comments|github|gitcode>  统计维度，默认 date',
+    '  --dimension <date|model|comments|googleplay|github|gitcode>  统计维度，默认 date',
     '  --window <周期>           机型维度：7d / 30d / 90d / 365d / all（默认 30d）',
     '  --no-wait                 接受 202 后立即返回，不等待后台完成（大范围回填时不要用）',
     '',
@@ -24,6 +24,7 @@ function showHelp(): void {
     'GitHub 产物同步：--dimension github，不需要 from/to/window。',
     'GitCode 仓库统计：--dimension gitcode，不需要 from/to/window。',
     '华为评论同步：--dimension comments，不需要 from/to/window。',
+    'Google Play 数据同步：--dimension googleplay，不需要 from/to/window。',
   ].join('\n'))
 }
 
@@ -60,11 +61,13 @@ if (secret === '') {
   console.error('缺少环境变量 SYNC_HMAC_SECRET')
   process.exit(2)
 }
-const dimension: 'date' | 'model' | 'comments' | 'github' | 'gitcode' =
+const dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode' =
   values.dimension === 'model'
     ? 'model'
     : values.dimension === 'comments'
       ? 'comments'
+      : values.dimension === 'googleplay'
+        ? 'googleplay'
     : values.dimension === 'github'
       ? 'github'
       : values.dimension === 'gitcode'
@@ -75,10 +78,11 @@ if (
   values.dimension !== 'date' &&
   values.dimension !== 'model' &&
   values.dimension !== 'comments' &&
+  values.dimension !== 'googleplay' &&
   values.dimension !== 'github' &&
   values.dimension !== 'gitcode'
 ) {
-  console.error('--dimension 只支持 date、model、comments、github 或 gitcode')
+  console.error('--dimension 只支持 date、model、comments、googleplay、github 或 gitcode')
   process.exit(2)
 }
 const noWait = values['no-wait'] === true
@@ -101,6 +105,10 @@ if (dimension === 'gitcode' && (values.from !== undefined || values.to !== undef
 }
 if (dimension === 'comments' && (values.from !== undefined || values.to !== undefined || values.window !== undefined)) {
   console.error('华为评论同步不接受 --from/--to/--window')
+  process.exit(2)
+}
+if (dimension === 'googleplay' && (values.from !== undefined || values.to !== undefined || values.window !== undefined)) {
+  console.error('Google Play 同步不接受 --from/--to/--window')
   process.exit(2)
 }
 
@@ -164,7 +172,7 @@ async function postSync(payload: Record<string, string>): Promise<ApiReply> {
 async function waitForCompletion(args: {
   appId: string
   listingId?: string
-  dimension: 'date' | 'model' | 'comments' | 'github' | 'gitcode'
+  dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode'
   startedAt: string
 }): Promise<void> {
   const intervalMs = 2000
@@ -180,6 +188,8 @@ async function waitForCompletion(args: {
           ? `/api/gitcode?app=${encodeURIComponent(args.appId)}`
           : args.dimension === 'comments'
             ? `/api/comments?app=${encodeURIComponent(args.appId)}`
+            : args.dimension === 'googleplay'
+              ? `/api/googleplay?app=${encodeURIComponent(args.appId)}`
           : `/api/stats?app=${encodeURIComponent(args.appId)}`
     let response: Response
     try { response = await fetch(`${base}${path}`) } catch { continue }
@@ -218,7 +228,7 @@ async function waitForCompletion(args: {
 }
 
 async function runOne(payload: Record<string, string>): Promise<void> {
-  console.log(`→ ${payload.listingId ?? payload.appId ?? '全部渠道'} ${payload.from ? `${payload.from} ~ ${payload.to}` : payload.window ?? (payload.dimension === 'github' ? '累计快照' : payload.dimension === 'gitcode' ? '仓库下载' : payload.dimension === 'comments' ? '评论快照' : '增量')}`)
+  console.log(`→ ${payload.listingId ?? payload.appId ?? '全部渠道'} ${payload.from ? `${payload.from} ~ ${payload.to}` : payload.window ?? (payload.dimension === 'github' ? '累计快照' : payload.dimension === 'gitcode' ? '仓库下载' : payload.dimension === 'comments' ? '评论快照' : payload.dimension === 'googleplay' ? 'Google Play 快照' : '增量')}`)
   const reply = await postSync(payload)
   if (reply.accepted === true && !noWait) {
     if (reply.startedAt === undefined) throw new Error('同步入口响应缺少 startedAt，无法确认后台进度')
@@ -232,6 +242,13 @@ async function runOne(payload: Record<string, string>): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (dimension === 'googleplay') {
+    const payload: Record<string, string> = { dimension: 'googleplay' }
+    if (values.app !== undefined) payload.appId = values.app
+    if (values.listing !== undefined) payload.listingId = values.listing
+    await runOne(payload)
+    return
+  }
   if (dimension === 'comments') {
     const payload: Record<string, string> = { dimension: 'comments' }
     if (values.app !== undefined) payload.appId = values.app
