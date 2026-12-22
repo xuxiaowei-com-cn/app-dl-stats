@@ -28,12 +28,35 @@ interface ActiveSnapshot {
   snapshot: PublicDeviceSnapshot
 }
 
+interface ModelNameTooltip {
+  text: string
+  left: number
+  top: number
+  maxWidth: number
+}
+
 const WINDOW_ORDER = ['7d', '30d', '90d', '365d', 'all']
 
 const data = ref<ModelsResponse | null>(null)
 const loading = ref(false)
 const errorMessage = ref('')
+const nameTooltip = ref<ModelNameTooltip | null>(null)
 let sequence = 0
+
+function showNameTooltip(event: MouseEvent, text: string): void {
+  const target = event.currentTarget
+  if (!(target instanceof HTMLElement)) return
+  const rect = target.getBoundingClientRect()
+  const maxWidth = Math.min(360, Math.max(180, window.innerWidth - 24))
+  const left = Math.min(Math.max(12, rect.left), window.innerWidth - maxWidth - 12)
+  let top = rect.bottom + 8
+  if (top + 56 > window.innerHeight) top = Math.max(8, rect.top - 56)
+  nameTooltip.value = { text, left, top, maxWidth }
+}
+
+function hideNameTooltip(): void {
+  nameTooltip.value = null
+}
 
 const supportedSelected = computed(() => {
   const selected = new Set(props.selectedListingIds)
@@ -313,7 +336,11 @@ defineExpose({ refresh: loadModels })
             <div class="model-bars">
               <div v-for="(row, index) in topRows" :key="row.deviceName" class="model-bar-row">
                 <span class="model-rank">{{ String(index + 1).padStart(2, '0') }}</span>
-                <span class="model-name" :title="row.deviceName">{{ row.deviceName }}</span>
+                <span
+                  class="model-name"
+                  @mouseenter="showNameTooltip($event, row.deviceName)"
+                  @mouseleave="hideNameTooltip"
+                >{{ row.deviceName }}</span>
                 <span class="model-track" aria-hidden="true"><i :style="{ width: `${(row.totalDownloads / topTotal) * 100}%` }" /></span>
                 <span class="model-count">{{ numberFormat(row.totalDownloads) }}</span>
                 <span class="model-percent">{{ share(row) }}</span>
@@ -330,7 +357,7 @@ defineExpose({ refresh: loadModels })
               </div>
               <span class="model-panel-note">{{ rows.length }} 款</span>
             </header>
-            <div class="model-table-scroll">
+            <div class="model-table-scroll" @scroll.passive="hideNameTooltip">
               <table>
                 <thead>
                   <tr>
@@ -343,7 +370,11 @@ defineExpose({ refresh: loadModels })
                 </thead>
                 <tbody>
                   <tr v-for="row in rows" :key="row.deviceName">
-                    <th scope="row" :title="row.deviceName">{{ row.deviceName }}</th>
+                    <th
+                      scope="row"
+                      @mouseenter="showNameTooltip($event, row.deviceName)"
+                      @mouseleave="hideNameTooltip"
+                    >{{ row.deviceName }}</th>
                     <td data-label="新下载">{{ numberFormat(row.newDownloads) }}</td>
                     <td data-label="更新">{{ numberFormat(row.updateDownloads) }}</td>
                     <td data-label="合计"><strong>{{ numberFormat(row.totalDownloads) }}</strong></td>
@@ -367,6 +398,18 @@ defineExpose({ refresh: loadModels })
         </div>
       </template>
     </template>
+    <Teleport to="body">
+      <div
+        v-if="nameTooltip"
+        class="model-name-tooltip"
+        role="tooltip"
+        :style="{
+          left: `${nameTooltip.left}px`,
+          top: `${nameTooltip.top}px`,
+          maxWidth: `${nameTooltip.maxWidth}px`,
+        }"
+      >{{ nameTooltip.text }}</div>
+    </Teleport>
   </section>
 </template>
 
@@ -408,10 +451,10 @@ defineExpose({ refresh: loadModels })
 .model-panel-head h3 { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 500; letter-spacing: -0.02em; }
 .model-panel-note { margin-top: 19px; color: var(--muted); font-size: 10px; white-space: nowrap; }
 .model-bars { display: flex; flex-direction: column; gap: 15px; }
-.model-bar-row { display: grid; grid-template-columns: 23px minmax(88px, 1.15fr) minmax(55px, 1.5fr) 52px 40px; align-items: center; gap: 9px; }
+.model-bar-row { display: grid; grid-template-columns: 23px minmax(120px, 1fr) minmax(64px, 160px) 52px 40px; align-items: center; gap: 9px; }
 .model-rank { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
-.model-name { overflow: hidden; color: var(--ink-soft); font-size: 11px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
-.model-track { height: 7px; overflow: hidden; border-radius: 99px; background: #e9ece5; }
+.model-name { overflow: hidden; color: var(--ink-soft); font-size: 11px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.model-track { width: 100%; max-width: 160px; height: 7px; overflow: hidden; border-radius: 99px; background: #e9ece5; }
 .model-track i { display: block; height: 100%; min-width: 2px; border-radius: 99px; background: linear-gradient(90deg, #7a9e88, #1d5b45); }
 .model-count { color: var(--ink); font-size: 12px; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
 .model-percent { color: var(--muted); font-size: 10px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -419,7 +462,7 @@ defineExpose({ refresh: loadModels })
 .model-table-scroll { max-height: 379px; overflow: auto; border-top: 1px solid var(--line); scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
 .model-table-scroll table { min-width: 390px; }
 .model-table-scroll thead th { padding-top: 10px; padding-bottom: 10px; }
-.model-table-scroll tbody th { max-width: 148px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-table-scroll tbody th { max-width: 148px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
 .model-table-scroll tbody th, .model-table-scroll tbody td { padding-top: 10px; padding-bottom: 10px; }
 .model-notes { margin-bottom: 0; padding: 22px 24px 21px; border-color: rgba(187, 190, 175, 0.57); background: #eae7dc; box-shadow: none; }
 .model-notes h3 { margin: 0 0 15px; font-family: var(--serif); font-size: 25px; font-weight: 500; letter-spacing: -0.02em; }
@@ -427,6 +470,7 @@ defineExpose({ refresh: loadModels })
 .model-notes-grid p { margin: 0; color: var(--ink-soft); font-size: 11px; line-height: 1.75; }
 .model-notes-grid strong { color: var(--ink); font-weight: 650; }
 .model-empty-small { margin-bottom: 16px; }
+.model-name-tooltip { position: fixed; z-index: 30; padding: 7px 10px; border-radius: 7px; background: var(--ink); color: #fbf6ea; box-shadow: 0 9px 24px rgba(23, 37, 31, 0.22); font-size: 11px; font-weight: 500; line-height: 1.55; color-scheme: dark; white-space: normal; overflow-wrap: anywhere; pointer-events: none; }
 @media (max-width: 1020px) {
   .model-summary { grid-template-columns: 1fr 1fr; }
   .model-grid { grid-template-columns: 1fr; }
@@ -451,7 +495,7 @@ defineExpose({ refresh: loadModels })
   }
   .model-rank { grid-area: rank; align-self: start; padding-top: 1px; }
   .model-name { grid-area: name; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
-  .model-track { grid-area: track; }
+  .model-track { grid-area: track; max-width: 160px; }
   .model-count { grid-area: count; align-self: baseline; }
   .model-percent { grid-area: percent; align-self: baseline; }
   .model-table-scroll { max-height: 560px; overflow-x: hidden; }
