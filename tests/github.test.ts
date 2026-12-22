@@ -92,6 +92,8 @@ describe('GitHub Releases API', () => {
     expect(result.releases.map((release) => release.tagName).sort()).toEqual(['v1', 'v2'])
     expect(result.totalDownloads).toBe(10)
     expect(result.releases.find((release) => release.tagName === 'v1')?.assets[1]?.downloadCount).toBe(3)
+    expect(result.releases.find((release) => release.tagName === 'v1')?.assets[1]?.browserDownloadUrl)
+      .toBe('https://github.com/xuxiaowei-io/discourse-app-release/releases/download/v1/app-1.apk')
   })
 
   it('GitHub API 出错时给出可读错误且不吐出未知响应体', async () => {

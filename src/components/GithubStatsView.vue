@@ -397,15 +397,32 @@ defineExpose({ refresh: loadGithub })
                   <th scope="col">类型</th>
                   <th scope="col">大小</th>
                   <th scope="col" class="asset-count-head">下载次数</th>
+                  <th scope="col" class="asset-download-head">下载</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="asset in filteredAssets" :key="`${asset.sourceId}:${asset.id}`">
-                  <th scope="row" :title="asset.name">{{ asset.name }}</th>
+                  <th scope="row" :title="asset.name">
+                    <a
+                      class="asset-name-link"
+                      :href="asset.browserDownloadUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >{{ asset.name }}</a>
+                  </th>
                   <td data-label="版本"><a :href="asset.releaseUrl" target="_blank" rel="noopener noreferrer">{{ asset.releaseTag }}</a></td>
                   <td data-label="类型"><span class="type-chip">{{ asset.assetType }}</span></td>
                   <td data-label="大小">{{ formatBytes(asset.size) }}</td>
                   <td class="asset-count" data-label="下载次数"><strong>{{ numberFormat(asset.downloadCount) }}</strong></td>
+                  <td class="asset-download">
+                    <a
+                      class="asset-download-link"
+                      :href="asset.browserDownloadUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :aria-label="`下载 ${asset.name}`"
+                    >下载 <span aria-hidden="true">↓</span></a>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -512,11 +529,17 @@ defineExpose({ refresh: loadGithub })
 .asset-table th, .asset-table td { padding-top: 10px; padding-bottom: 10px; }
 .asset-table thead th { padding-top: 10px; }
 .asset-table tbody th { max-width: 285px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 500; text-align: left; }
+.asset-name-link { display: block; overflow: hidden; color: inherit; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.asset-name-link:hover { color: var(--forest); text-decoration: underline; text-underline-offset: 3px; }
 .asset-table td { color: var(--ink-soft); font-size: 10px; }
 .asset-table td a { color: var(--ink-soft); text-decoration: none; font-weight: 600; }
 .asset-table td a:hover { color: var(--forest); text-decoration: underline; text-underline-offset: 3px; }
 .asset-count-head { text-align: right !important; }
+.asset-download-head { text-align: right !important; }
 .asset-count strong { color: var(--ink) !important; font-size: 12px; }
+.asset-download { text-align: right !important; white-space: nowrap; }
+.asset-table tbody td .asset-download-link { display: inline-flex; align-items: center; gap: 2px; color: var(--forest); font-weight: 650; text-decoration: none; }
+.asset-table tbody td .asset-download-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .type-chip { display: inline-block; padding: 2px 5px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font-size: 8px; font-weight: 650; }
 .asset-empty { margin: 0; padding: 32px 10px; color: var(--muted); font-size: 12px; text-align: center; }
 .github-lower-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(270px, .7fr); gap: 18px; align-items: start; }
@@ -561,6 +584,8 @@ defineExpose({ refresh: loadGithub })
   .asset-table tbody td::before { content: attr(data-label); color: var(--muted); font-size: 9px; font-weight: 500; letter-spacing: 0.03em; }
   .asset-count { text-align: left !important; }
   .asset-count strong { font-size: 14px !important; }
+  .asset-table tbody td.asset-download { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .asset-table tbody td.asset-download::before { content: none; }
   .github-notes-panel { padding: 20px 17px; }
   .github-notes li { grid-template-columns: 1fr; gap: 2px; }
   .github-meta { gap: 4px 14px; }
