@@ -9,9 +9,10 @@
 - ECharts 折线图：下载 / 安装、新下载 / 安装、更新，缺失日期断线；
 - 页面顶部和渠道卡片显示**最后成功同步日期**（北京时间），另有失败状态；
 - 鼠标悬停顶部渠道筛选按钮时，显示当前视图中该渠道的最后成功同步时间（北京时间）；
-- 机型 / 设备：华为鸿蒙和 Google Play，使用与其它视图相同的快捷周期和自选日期范围；
-- 应用商店评论：华为安卓、华为鸿蒙、Google Play 的评分分布、评论内容、开发者回复与日期筛选；
+- 机型 / 设备：华为鸿蒙、Google Play 和 iOS App Store，使用与其它视图相同的快捷周期和自选日期范围；
+- 应用商店评论：华为安卓、华为鸿蒙、Google Play、iOS App Store 的评分分布、评论内容、开发者回复与日期筛选；
 - Google Play 安装、设备、评分和评论：Google Play Console 月度报表、评分和评论；
+- iOS App Store 安装、设备、评分和评论：App Store Connect Sales 日报、App Analytics 和 Customer Reviews；
 - GitHub Releases 产物下载：按仓库、Release、产物展示累计下载次数，可按平台筛选；
 - GitCode 仓库下载：按日展示官方仓库下载使用量、累计量与历史趋势；
 - 数据更新日志：每次同步（含失败和重试）的结果、范围、摘要与错误，单独页面查看；
@@ -19,7 +20,7 @@
 - 受 HMAC 保护的同步入口、历史回填和定时任务调用脚本；
 - 公开的只读统计 API，密钥不会下发到浏览器。
 
-> 已接入华为安卓、华为鸿蒙、应用商店评论、Google Play、GitHub Releases 和 GitCode 仓库；iOS 等后续通过适配器增加。
+> 已接入华为安卓、华为鸿蒙、Google Play、iOS App Store、GitHub Releases、GitCode 仓库和应用商店评论。
 
 ## 页面 URL
 
@@ -31,14 +32,15 @@
 | 机型 / 设备 | `/models` |
 | 评论 | `/comments` |
 | Google Play | `/google-play` |
+| iOS App Store | `/ios`（别名 `/ios-app-store`、`/app-store`） |
 | GitHub 产物 | `/github` |
 | GitCode | `/gitcode` |
 | 数据更新日志 | `/updates`（别名 `/update-log`） |
 
 - `app=<应用 ID>`，例如 `forum-dock`。
-- `period=7d|30d|90d|365d|all`，用于按日趋势、机型 / 设备、评论和 Google Play。
+- `period=7d|30d|90d|365d|all`，用于按日趋势、机型 / 设备、评论、Google Play 和 iOS App Store。
 - `channels=<渠道 ID>,<渠道 ID>`，例如 `forum-dock-huawei-android,forum-dock-huawei-harmony,forum-dock-google-play`；全不选可用空值 `channels=` 表示。
-- 自定义日期区间使用 `from` / `to`，与 `period` 互斥；按日趋势、机型 / 设备、评论和 Google Play 支持自定义区间。
+- 自定义日期区间使用 `from` / `to`，与 `period` 互斥；按日趋势、机型 / 设备、评论、Google Play 和 iOS App Store 支持自定义区间。
 
 默认状态不写进 URL：默认应用、近 30 天、当前视图全选渠道都不带参数。例如：
 
@@ -48,13 +50,14 @@
 https://app.xuxiaowei.com.cn/models?period=90d&channels=forum-dock-huawei-harmony
 应用商店评论：https://app.xuxiaowei.com.cn/comments
 Google Play：https://app.xuxiaowei.com.cn/google-play
+iOS App Store：https://app.xuxiaowei.com.cn/ios
 GitHub 产物：https://app.xuxiaowei.com.cn/github
 GitCode：https://app.xuxiaowei.com.cn/gitcode
 数据更新日志：https://app.xuxiaowei.com.cn/updates
 ```
 
-页面刷新、复制链接和浏览器前进后退都会恢复对应状态；`/daily` 是 `/` 的别名，`/googleplay` 是 `/google-play` 的别名，未知路径回到默认按日趋势。GitHub / GitCode 视图不带 `period`。
-首页按日趋势的渠道现在包含华为安卓、华为鸿蒙和 Google Play；机型 / 设备和评论也把 Google Play 作为可选渠道。Google Play 详情页和首页中的 Google Play 日期按报表原始日期 PT 解释，华为日期按 UTC；评论页统一使用 UTC。
+页面刷新、复制链接和浏览器前进后退都会恢复对应状态；`/daily` 是 `/` 的别名，`/googleplay` 是 `/google-play` 的别名，`/ios-app-store`、`/app-store` 是 `/ios` 的别名，未知路径回到默认按日趋势。GitHub / GitCode 视图不带 `period`。
+首页按日趋势的渠道包含华为安卓、华为鸿蒙、Google Play 和 iOS App Store；机型 / 设备和评论也把 Google Play、iOS App Store 作为可选渠道。Google Play 与 iOS App Store 的 Sales 日报按 PT 日期解释，华为按 UTC；评论页统一使用 UTC。
 
 ![按日下载趋势和最后同步日期](docs/dashboard.png)
 
@@ -63,6 +66,8 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 ![应用商店评论](docs/comments.png)
 
 ![Google Play 安装、设备、评分和评论](docs/google-play.png)
+
+![iOS App Store 下载、设备和评论](docs/ios.png)
 
 ![GitHub Releases 产物下载](docs/github.png)
 
@@ -79,12 +84,13 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 | GitCode 来源 | `GET /api/v5/repos/{owner}/{repo}/download_statistics` 返回的 `today_dl_cnt` / `total_dl_cnt` |
 | 评论来源 | 华为 AppGallery Comments API；安卓 `/api/reviews/v1/manage/dev/reviews`，鸿蒙 `/api/marketing-api/v2/reviews/manage/dev/reviews` |
 | Google Play 来源 | Google Play Console 私有 Cloud Storage 月度报表：`stats/installs/*`、`stats/ratings/*`、`reviews/*` |
-| 主指标 | 华为：下载成功次数 = 新下载 + 更新下载；Google Play 在首页按 install / update events 归入“新增/安装”和“更新”，合计 = 两者之和。口径不完全相同，需按来源解读 |
+| iOS App Store 来源 | App Store Connect API：Sales 日报 `/v1/salesReports`；App Analytics `/v1/analyticsReportRequests` → `App Downloads Standard` 日报；客户评论 `/v1/apps/{id}/customerReviews` |
+| 主指标 | 华为：下载成功次数 = 新下载 + 更新下载；Google Play 在首页按 install / update events 归入“新增/安装”和“更新”；iOS 按 Sales 日报的 App 单位归入“新下载”（首次下载 + 重新下载）和“更新”（手动更新 + 自动更新）。口径不完全相同，需按来源解读 |
 | 不是 | 去重用户数、设备数、安装量、DAU |
-| 日期 | 华为按 UTC 自然日；Google Play 按太平洋时间（PT）；页面中的“最后成功同步”时间按北京时间显示 |
+| 日期 | 华为按 UTC 自然日；Google Play 按太平洋时间（PT）；iOS 的 Sales 日报按 PT，App Analytics 设备日报按 UTC；页面中的“最后成功同步”时间按北京时间显示 |
 | 缺失 | 未返回的日期是未知，不当作 0。只有报表明确返回的 0 才显示 0 |
-| 重复下载 | 华为口径下，卸载后重新下载会再计一次 |
-| 历史 | 鸿蒙 2024-08-30 之前的数据会返回全 0 行，这类历史无效，代码拒绝该区间。当前配置中，华为安卓、华为鸿蒙和 Google Play 的统计起点为 2026-11-01，GitHub Releases 和 GitCode 为 2026-10-08 |
+| 重复下载 | 华为口径下，卸载后重新下载会再计一次；iOS 的“重新下载”单独作为新下载的一部分计入 |
+| 历史 | 鸿蒙 2024-08-30 之前的数据会返回全 0 行，这类历史无效，代码拒绝该区间。当前配置中，华为安卓、华为鸿蒙和 Google Play 的统计起点为 2026-11-01，iOS App Store 为 2026-12-21，GitHub Releases 和 GitCode 为 2026-10-08 |
 | 更新 | 同步使用按日期覆盖。重复同步同一日期不会累加；历史数据会随每次查询被最新报表修订 |
 
 ### 机型 / 设备
@@ -93,22 +99,25 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 
 Google Play 的 `stats/installs/..._device.csv` 是“每天 × 设备代号”的月报数据，可以按请求的日期区间汇总。页面顶部使用与其它视图相同的日期范围：快捷 `7 / 30 / 90 / 365 / all` 与自选 `from/to`，不再在机型页内单独选择窗口。
 
+iOS App Store 的 `App Downloads Standard`（App Analytics）日报包含每日 `Device` 维度，可以按同一天日期范围汇总；该报表需要先在 App Store Connect 请求 Analytics Reports。首份报告通常需要在请求后约 1–2 天生成。Analytics 报告尚未生成时，页面先使用 Sales 日报自带的 `Device` 字段作为回退（当前是 `iPhone`、`Desktop` 等设备类别，不是完整机型名，日期为 PT）；Analytics 就绪后会自动切换到它的设备明细（日期为 UTC）。
+
 本项目的处理方式：
 
 - 标准窗口快照仍为近 7 天、近 30 天、近 90 天、近 365 天、全部已同步，按每日数据的最新日期滚动生成；
 - 收到自选 `from/to` 时，华为鸿蒙优先复用完全匹配的已有快照；没有匹配快照时，`/api/models` 会按需向华为请求该区间并缓存，最多保留最近 4 个自选窗口；
 - Google Play 按同一 `from/to` 从每日设备数据现算，不再使用独立的最新报告日锚点；跨来源共用同一日期边界，但各自仍保留 UTC / PT 口径；
+- iOS App Store 的 App Analytics 设备数据与 Google Play 一样按同一 `from/to` 从每日数据现算；App Analytics 尚未生成时先用 Sales 日报的设备类别，日期为 PT；
 - 超过 180 天的区间按 180 天拆分后，只对下载计数求和；曝光、转化率等比率不相加；
 - 空机型名归入“（未命名机型）”，保留官方机型名里的未转义引号；
 - 官方会返回下载为 0 的机型行。KV 中保留原始行，页面只展示有下载的机型；
 - 机型合计与同一区间按日合计在真实数据上做过交叉核对；
 - **华为安卓 / HarmonyOS 3.1/4.0 及以下的下载安装报表只支持 `date`，没有机型维度**，页面会明确提示，而不是用其他指标替代；
-- Google Play 的设备代号（如 `houji`、`pudding`、`unknown`）不是市场商品名；`unknown` 显示为“未知设备”。华为与 Google Play 的设备不会按同名合并且来源标签会保留在列表中；
+- Google Play 的设备代号（如 `houji`、`pudding`、`unknown`）不是市场商品名；`unknown` 显示为“未知设备”。华为与 Google Play 的设备不会按同名合并且来源标签会保留在列表中；iOS 的 Analytics `Device` 值或 Sales 设备类别（iPhone、Desktop 等）也不会自动映射为市场机型名；
 - 对 Google Play，设备页的“新下载 / 安装”取 `Install events`，“更新”取 `Update events`，合计为两者之和；它不等同于华为的下载成功次数。
 
 ### “数据来源”选择
 
-筛选区的“渠道”按钮可以组合选择华为安卓 / 华为鸿蒙 / Google Play，影响总览、折线图和每日明细。首页的下载 / 安装趋势会按每个来源的原始日期把它们放在同一日期轴上；华为 UTC 与 Google Play PT 并不互相转换，页面会在日期标签和口径中明确提示。机型 / 设备、评论视图只汇总支持对应能力的已选渠道（不支持华为安卓的机型维度），并在同时选择安卓时显示提示。
+筛选区的“渠道”按钮可以组合选择华为安卓 / 华为鸿蒙 / Google Play / iOS App Store，影响总览、折线图和每日明细。首页的下载 / 安装趋势会按每个来源的原始日期把它们放在同一日期轴上；华为 UTC 与 Google Play / iOS Sales PT 并不互相转换，页面会在日期标签和口径中明确提示。机型 / 设备、评论视图只汇总支持对应能力的已选渠道（不支持华为安卓的机型维度），并在同时选择安卓时显示提示。
 
 ### GitHub Releases 产物
 
@@ -151,9 +160,9 @@ GitCode 官方口径是**仓库级下载使用量**：包含 Clone、Pull、zip 
 
 该接口当前可匿名调用，不需要凭证；如后续受限再配置访问 Token。
 
-### 应用商店评论（华为 + Google Play）
+### 应用商店评论（华为 + Google Play + iOS App Store）
 
-「评论」统计维度读取华为 Comments API 的安卓、鸿蒙版本，以及 Google Play 的月度 `reviews` CSV，展示：
+「评论」统计维度读取华为 Comments API 的安卓、鸿蒙版本、Google Play 的月度 `reviews` CSV，以及 App Store Connect 的 Customer Reviews API，展示：
 
 - 当前 UTC 日期范围内的评论数、平均评分和评分分布；
 - 评论内容、评分、版本、机型 / 设备代号、国家/地区、语言、点赞数（按来源可用字段展示）；
@@ -169,8 +178,10 @@ GitCode 官方口径是**仓库级下载使用量**：包含 Clone、Pull、zip 
 - 华为评论只同步中国区（`CN`）；Google Play 的月度评论没有国家/地区字段，按全部已同步评论展示；
 - 评论时间统一按 UTC 展示和筛选：华为 `dateline` 本身是 UTC，Google Play 的提交时间戳从 UTC 转换；Google Play 详情页的安装数据仍按 PT；
 - Google Play 评论沿用其服务账号 `credential` 从月度 `reviews` CSV 读取，不使用华为的 `commentCredential`。Google Play 评论没有点赞数、国家/地区等字段，缺失字段不显示、不按 0 处理；题名和语言字段则仅在 Google Play 评论显示。
+- iOS 评论由 `dimension=appstore` 同步 App Store Connect Customer Reviews API（使用同一渠道的 `credential`），读取评分、标题、正文、地区、提交时间与开发者回复。该接口没有机型、App 版本、语言、点赞数等字段；界面不显示这些缺失字段，不按 0 处理；
+- iOS 评论的 `createdDate` 转换为 UTC 后参与评论页日期筛选；App Store 详情页的评论范围按 PT 日期展示。评论接口按 `-createdDate` 排序并翻页读取，当前 App 没有文字评论时保存空列表，不代表同步失败。
 
-评论快照单独保存在 KV 的 `dlstats_v1_<listingId>_comments`，不并入下载次数，也不参与按日统计。
+华为评论快照单独保存在 KV 的 `dlstats_v1_<listingId>_comments`；Google Play 和 iOS 的评论随各自商店快照保存。评论都不并入下载次数，也不参与按日统计。
 
 页面上的平均评分和评分分布按当前日期范围内的评论样本计算，不是应用市场官方总评分；评论数也不等同于安装量。
 
@@ -216,11 +227,35 @@ Google Play 的网络重试与告警：
 - 连续失败达到 2 次时，`/google-play` 显示红色“Google Play 连续同步失败”告警，其他视图的同步警告会附带“连续失败 N 次”，函数日志会输出 `[alert]` 记录；
 - 当前告警出口是页面和服务端日志；如果要发到钉钉、飞书或短信，需要额外接入监控通知。
 
+### iOS App Store 下载、设备和评论
+
+独立的「iOS App Store」页面（`/ios`）使用渠道 `forum-dock-ios-app-store`。当前配置：
+
+- Apple ID：`6824755407`
+- Bundle ID / SKU：`io.xuxiaowei.www`
+- Vendor Number：`93373460`
+- 统计起点：`2026-12-21`
+- 商店链接：`https://apps.apple.com/cn/app/id6824755407`
+
+数据源：
+
+| 数据 | App Store Connect API | 口径 |
+| --- | --- | --- |
+| 按日下载 / 更新 | `GET /v1/salesReports`（Sales and Trends，`DAILY` / `SUMMARY`） | Product Type Identifier 以 `1` 开头为首次下载、以 `3` 开头为重新下载，二者相加为“新下载”；以 `7` 开头为更新；`Units` 为负数的退款冲销按净额累加。按 `SKU` 过滤，排除内购、订阅和恢复下载 |
+| 设备分布 | App Analytics `App Downloads Standard` 日报 | `Download Type` 的 First-time Download、Redownload 归入新下载，Manual update、Auto-update 归入更新；`Device` 为设备维度；Restore 不计入 |
+| 评论 | `GET /v1/apps/{id}/customerReviews`（含 response） | 评分、标题、正文、地区、createdDate、开发者回复；按 UTC 时间筛选 |
+
+Sales 日报的日期边界是太平洋时间（PT）；App Analytics 的设备日期为 UTC。Sales 日报通常次日可用。App Analytics 需要先在 App Store Connect 用 **管理** API Key 创建 Analytics Reports 请求（`ONGOING` 持续更新，`ONE_TIME_SNAPSHOT` 回填历史）；首份报告可能需要 1–2 天，数据完整会再晚约 2 天。Analytics 报告没有生成时，设备页先用 Sales 日报的 `Device` 字段回退（`iPhone`、`Desktop` 等设备类别，不是完整机型名，日期 PT）；生成后会自动切换为 App Analytics 的设备明细。
+
+iOS 快照保存于 `dlstats_v1_<listingId>_appstore`，包含 `days`、`deviceDays`、`reviews`、`analyticsProcessedThrough` 和同步状态。Sales 与评论随 `dimension=appstore` 一起同步；App Analytics 已处理的实例通过 `processingDate` 判断增量，同一天在较新实例中会覆盖旧值，不重复累加。API Key 为「管理」权限时同时可读取 Sales Reports、Analytics Reports 与 Customer Reviews。
+
+页面上的“评论样本均分”按当前范围评论计算，不是 App Store 官方总评分；Sales 日报是下载单位，不是去重用户数，也不等同公开商店展示的安装量。App Store 官方评分 / 评论与 App Analytics 的完整交付时间受 Apple 控制，页面会在缺数据时明确标注等待状态。
+
 ## 数据更新日志
 
 每次实际执行同步时，成功或失败都会写入一条数据更新日志，保存在 ESA KV 的 `dlstats_v1_<listingId>_updates` 中，每个渠道保留最近 200 条：
 
-- 记录同步时间（页面按北京时间显示）、渠道、维度（按日数据、机型 / 设备、评论、Google Play、GitHub、GitCode）、日期范围或窗口、结果、摘要和公开错误；
+- 记录同步时间（页面按北京时间显示）、渠道、维度（按日数据、机型 / 设备、评论、Google Play、iOS App Store、GitHub、GitCode）、日期范围或窗口、结果、摘要和公开错误；
 - 定时任务、手动触发和失败后的重试都是一次独立同步，因此会分别留下记录；不记录任何凭证或密钥；
 - 日志只从功能上线后开始积累，之前只有各快照的 `lastSuccessAt` / `lastError`，不会伪造历史日志；
 - 独立页面是 `/updates`（别名 `/update-log`），支持按成功 / 失败和渠道筛选；入口在首页顶部“数据更新日志”和页脚；
@@ -244,12 +279,13 @@ ESA Pages（dist/）
         ├─ GET  /api/update-log
         ├─ GET  /api/comments
         ├─ GET  /api/googleplay
+        ├─ GET  /api/appstore
         ├─ GET  /api/github
         ├─ GET  /api/gitcode
         ├─ GET  /api/health
         └─ POST /internal/sync  ← HMAC
                  │
-   华为官方 Reports API / Google Play Cloud Storage / GitHub Releases API / GitCode API → 校验 / 规范化
+   华为官方 Reports API / Google Play Cloud Storage / App Store Connect API / GitHub Releases API / GitCode API → 校验 / 规范化
                  │
           ESA Edge KV
 ```
@@ -266,6 +302,7 @@ ESA Pages（dist/）
 | `dlstats_v1_<listingId>_devices` | 鸿蒙机型快照（按窗口 key 保存） |
 | `dlstats_v1_<listingId>_comments` | 华为评论、开发者回复和同步状态 |
 | `dlstats_v1_<listingId>_googleplay` | Google Play 安装、设备、评分、评论和同步状态 |
+| `dlstats_v1_<listingId>_appstore` | iOS App Store Sales 日报、App Analytics 设备、评论和同步状态 |
 | `dlstats_v1_<listingId>_github` | GitHub Release / 产物累计下载、每日累计快照和同步状态 |
 | `dlstats_v1_<listingId>_gitcode` | GitCode 每日新增、累计下载和同步状态 |
 | `dlstats_v1_<listingId>_updates` | 数据更新日志（按渠道最多 200 条） |
@@ -299,11 +336,13 @@ GitHub 和 GitCode 数据可以分别用 `pnpm local:seed -- --github`（可选 
 
 Google Play 数据用 `pnpm local:seed -- --googleplay` 同步。可使用 `GOOGLE_PLAY_SERVICE_ACCOUNT_FILE` 指向服务账号 JSON 文件，或把 `GOOGLE_PLAY_CREDENTIAL_<名称>` 设为同一份 JSON；它同样会顺带拉取华为日常增量。真实的 Google Play 数据同步需要能访问 Google OAuth 与 `storage.googleapis.com`（本机通过代理时设置 `HTTPS_PROXY` 和 `NODE_USE_ENV_PROXY=1`）。
 
+iOS App Store 数据用 `pnpm local:seed -- --appstore` 同步。可把 `APP_STORE_CONNECT_CREDENTIAL_FILE` 指向 App Store Connect API 密钥 JSON（包含 `issuerId`、`keyId`、`privateKey`），或设置 `APP_STORE_CONNECT_CREDENTIAL_IOS_MAIN` 为同一份 JSON；它同样会顺带拉取华为日常增量。App Analytics 需要先通过 `POST /v1/analyticsReportRequests` 创建 `ONGOING` / `ONE_TIME_SNAPSHOT` 请求，首份报告可能需要 1–2 天。
+
 ### 本地看板
 
 ```bash
 pnpm build
-pnpm dev:local
+APP_STORE_CONNECT_CREDENTIAL_FILE=/path/to/app-store-connect-credential.json pnpm dev:local
 # http://127.0.0.1:8787
 ```
 
@@ -318,12 +357,15 @@ pnpm dev:local
 - `listings[].id`：渠道全局唯一 ID，决定 KV key；
 - `listings[].provider`：`huawei-android` 或 `huawei-harmony`；
 - `listings[].provider` 也可以为 `google-play`；此时填写 `packageName`、`reportBucket` 和 `credential`，不填 `appId`；
+- `listings[].provider` 也可以为 `ios-app-store`；此时填写数字 Apple ID 的 `appId`、`credential`、`vendorNumber`、`sku`，不使用 `packageName` / `reportBucket`；
 - `listings[].provider` 也可以为 `github-releases`；此时填写 `repository`（`owner/repo`），不填 `appId` / `credential`；
 - `listings[].provider` 也可以为 `gitcode-repository`；同样填写 `repository`（`owner/repo`），不填 `appId` / `credential`；
-- `listings[].appId`：AppGallery Connect 的 appId（纯数字或控制台展示的 `C` 前缀数字）；不是 Android 包名；
-- `listings[].credential`：服务账号凭证引用，例如 `huawei-main` 或 `google-play-reports-reader`；华为映射到 `HUAWEI_CREDENTIAL_<名称>`，Google Play 映射到 `GOOGLE_PLAY_CREDENTIAL_<名称>`；
+- `listings[].appId`：华为渠道是 AppGallery Connect 的 appId（纯数字或控制台展示的 `C` 前缀数字）；iOS App Store 渠道是数字 Apple ID（本配置为 `6824755407`）；不是 Android 包名；
+- `listings[].credential`：服务账号 / API 密钥凭证引用，例如 `huawei-main`、`google-play-reports-reader` 或 `ios-main`；华为映射到 `HUAWEI_CREDENTIAL_<名称>`，Google Play 映射到 `GOOGLE_PLAY_CREDENTIAL_<名称>`，iOS 映射到 `APP_STORE_CONNECT_CREDENTIAL_<名称>`；
 - `listings[].packageName`：Google Play 的 Android 包名，例如 `io.xuxiaowei.android`；
 - `listings[].reportBucket`：Google Play Console 报表所在的 Cloud Storage 桶，例如 `pubsite_prod_5347494684247700783`；
+- `listings[].vendorNumber`：iOS App Store 的 App Store Connect Vendor Number（`93373460`），用于 `salesReports`；
+- `listings[].sku`：iOS App Store 的 SKU（`io.xuxiaowei.www`），用来从同一 Vendor 的销售报告中筛选当前 App；
 - `listings[].commentCredential`：可选的评论 API 客户端凭据引用，例如 `huawei-comment-main`；只能配置在华为渠道，且与下载报表的 `credential` 相互独立；
 - `listings[].statsFrom`：**必填**，该 APP 在该商店渠道的起始统计日期（UTC，含当日），例如 `2026-11-01`。早于它不回填、不展示；请求、日期选择和机型窗口都会受它约束。华为鸿蒙不允许早于报表实际可用的 `2024-08-30`；
 - `listings[].storeUrl`：可选；
@@ -333,7 +375,7 @@ pnpm dev:local
 
 渠道级详细数据与机型统计的刷新方式不同：改完配置后运行 `pnpm build` 并重新部署。
 
-当前配置中，应用内部 ID 为 `forum-dock`，华为安卓、华为鸿蒙和 Google Play 的 `statsFrom` 均为 `2026-11-01`，GitHub Releases 和 GitCode 为 `2026-10-08`。如需把某商店从某天开始纳入统计，修改对应 listing 的 `statsFrom` 后重新部署并重新同步；KV 里更早的旧行会被 API 过滤，不会出现在看板和统计里。历史回填脚本首次也会从该日期开始。同步成功时也会清理华为渠道早于 `statsFrom` 的旧按日行；GitHub 的累计值不能按起始日切割，`statsFrom` 只用于过滤观测日期；GitCode 和 Google Play 则按日期过滤每日统计。
+当前配置中，应用内部 ID 为 `forum-dock`，华为安卓、华为鸿蒙和 Google Play 的 `statsFrom` 均为 `2026-11-01`，iOS App Store 为 `2026-12-21`，GitHub Releases 和 GitCode 为 `2026-10-08`。如需把某商店从某天开始纳入统计，修改对应 listing 的 `statsFrom` 后重新部署并重新同步；KV 里更早的旧行会被 API 过滤，不会出现在看板和统计里。历史回填脚本首次也会从该日期开始。同步成功时也会清理华为渠道早于 `statsFrom` 的旧按日行；GitHub 的累计值不能按起始日切割，`statsFrom` 只用于过滤观测日期；GitCode、Google Play 和 iOS App Store 则按日期过滤每日统计。
 
 ## 密钥和函数变量
 
@@ -344,6 +386,7 @@ pnpm dev:local
 | `HUAWEI_CREDENTIAL_HUAWEI_MAIN` | 是 | 华为服务账号 `private.json` 的完整 JSON 内容。`huawei-main` 映射到这个名称；换成别的引用时把结尾改成大写下划线 |
 | `HUAWEI_COMMENT_CREDENTIAL_HUAWEI_COMMENT_MAIN` | 启用评论时必填 | 华为 Comments API 客户端凭据 JSON：`{"client_id":"…","client_secret":"…"}`。`huawei-comment-main` 映射到这个名称；这是 API 客户端，不是下载报表的服务账号 |
 | `GOOGLE_PLAY_CREDENTIAL_GOOGLE_PLAY_REPORTS_READER` | 启用 Google Play 时必填 | Google Play 服务账号 JSON（`type: service_account`，含 `client_email`、`private_key`、`private_key_id`、`token_uri`）。`google-play-reports-reader` 映射到这个名称；权限只需能读指定报表桶 |
+| `APP_STORE_CONNECT_CREDENTIAL_IOS_MAIN` | 启用 iOS App Store 时必填 | App Store Connect Team API Key JSON：`{"issuerId":"…","keyId":"…","privateKey":"-----BEGIN PRIVATE KEY-----…"}`。`ios-main` 映射到这个名称；建议使用「管理」权限以创建 App Analytics 请求。 |
 | `SYNC_HMAC_SECRET` | 是 | 调用 `/internal/sync` 的独立 HMAC 密钥，不要与华为私钥相同 |
 | `GITHUB_TOKEN` | 否，建议 | GitHub Token，仅用于提高 GitHub API 限流额度；细粒度只读 `Contents` 即可 |
 | `KV_NAMESPACE` | 否 | 默认 `app-dl-stats`；ESA 控制台里实际创建的 KV 命名空间名称 |
@@ -354,7 +397,9 @@ pnpm dev:local
 
 Google Play 使用服务账号的 JSON 密钥，通过 Google OAuth 的 JWT bearer 流程换取只读 Cloud Storage 的 access token；不需要启用 Play Developer Reporting API（该 API 只包含 vitals 数据，不含安装量）。
 
-**本机脚本**也识别 `HUAWEI_SERVICE_ACCOUNT_FILE`（华为 `private.json` 路径）、`GOOGLE_PLAY_SERVICE_ACCOUNT_FILE`（Google Play 服务账号 JSON 路径），或与线上同名的变量。密钥只在函数/脚本进程内使用；不会进入公开 API、KV、日志或错误消息。同步失败的公开状态只保留通用错误说明，不保存 token、签名 fileURL。
+App Store Connect API 通过 Team API Key 的 ES256 JWT 访问；`POST /v1/analyticsReportRequests` 首次创建报告类型需要「管理」权限，Sales Reports 和 Customer Reviews 也使用同一密钥。Analytics Reports 请求创建后，后续可下载的报表可通过响应里的请求 ID / 报表目录读取；当前线上需要保留已有的请求，不要重复创建。
+
+**本机脚本**也识别 `HUAWEI_SERVICE_ACCOUNT_FILE`（华为 `private.json` 路径）、`GOOGLE_PLAY_SERVICE_ACCOUNT_FILE`（Google Play 服务账号 JSON 路径）、`APP_STORE_CONNECT_CREDENTIAL_FILE`（App Store Connect API 密钥 JSON 路径），或与线上同名的变量。密钥只在函数/脚本进程内使用；不会进入公开 API、KV、日志或错误消息。同步失败的公开状态只保留通用错误说明，不保存 token、签名 fileURL。
 
 ## 同步入口
 
@@ -389,7 +434,7 @@ Google Play 使用服务账号的 JSON 密钥，通过 Google OAuth 的 JWT bear
 - 需要先有按日数据；服务器按照每日快照的最新/最早日期计算窗口；
 - 只接受华为鸿蒙渠道；
 - 一次只同步一个窗口，避免覆盖同一渠道的其他窗口。
-- 页面自选日期通过 `GET /api/models?from=...&to=...` 读取；没有精确匹配的快照时只有华为鸿蒙会按需拉取并缓存（最多 4 个自选窗口），Google Play 直接从每日设备数据计算。
+- 页面自选日期通过 `GET /api/models?from=...&to=...` 读取；没有精确匹配的快照时只有华为鸿蒙会按需拉取并缓存（最多 4 个自选窗口），Google Play 从每日设备数据计算，iOS App Store 从 App Analytics 每日设备数据计算（未生成时先用 Sales 设备类别回退）。
 
 GitHub 产物累计快照请求体：
 
@@ -433,6 +478,18 @@ Google Play 数据同步请求体：
 - 读取的是 Google Play Console 私有 Cloud Storage 中的报表桶，不走 Google Play 公开网页，也不使用只返回最近一周的 Reply to Reviews API；
 - 同步成功保存独立快照，不改变华为、GitHub 或 GitCode 数据。
 
+iOS App Store 数据同步请求体：
+
+```json
+{ "listingId": "forum-dock-ios-app-store", "dimension": "appstore", "from": "2026-12-21", "to": "2026-12-22" }
+```
+
+- `from` / `to` 可省略；省略时拉取最近 7 天（截至 UTC 昨天），显式传入时最多 180 天，超过由 `sync:trigger` 自动拆分；
+- 同一次请求读取 Sales 日报（按报告日逐日请求）、Customer Reviews（按 `-createdDate` 分页）和 App Analytics（读取已创建的 Analytics Reports 请求、`App Downloads Standard` 报表的每日实例与片段）；Sales 日报 404 视为该日没有可下载报告，不记 0；
+- 需要该渠道配置 `credential` 和 `APP_STORE_CONNECT_CREDENTIAL_<名称>`。App Analytics 请求使用「管理」权限的 Team API Key 创建，`ONGOING` 用于后续日报、`ONE_TIME_SNAPSHOT` 用于回填历史；首份报告约需 1–2 天。未生成前使用 Sales 日报的 `Device` 设备类别回退；
+- 快照保存于 `dlstats_v1_<listingId>_appstore`；Analytics 实例按 `processingDate` 增量处理，同一天在较新实例中覆盖旧值；
+- 同步成功不改写华为、Google Play、GitHub 或 GitCode 的快照。
+
 ### 本机/CI 触发脚本
 
 需要 Node.js 和本项目代码；只把 `SYNC_HMAC_SECRET` 放进环境变量，不放进命令行。
@@ -458,15 +515,19 @@ pnpm sync:trigger -- --listing forum-dock-github-releases --dimension github
 # GitCode 仓库下载按日统计
 pnpm sync:trigger -- --listing forum-dock-gitcode-repository --dimension gitcode
 
-# 应用商店评论：华为安卓和鸿蒙各同步一次（Google Play 评论随其月报同步）
+# 应用商店评论：华为安卓和鸿蒙各同步一次（Google Play 评论随月报、iOS 评论随 appstore 同步）
 pnpm sync:trigger -- --listing forum-dock-huawei-android --dimension comments
 pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension comments
 
 # Google Play 安装、设备、评分和评论
 pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay
+
+# iOS App Store Sales 日报、App Analytics 设备数据与评论
+pnpm sync:trigger -- --listing forum-dock-ios-app-store --dimension appstore
+pnpm sync:trigger -- --listing forum-dock-ios-app-store --dimension appstore --from 2026-12-21 --to 2026-12-22
 ```
 
-脚本收到 `202` 后会轮询 `/api/stats`、`/api/models`、`/api/comments`、`/api/googleplay`、`/api/github` 或 `/api/gitcode` 的 `lastAttemptAt` 直到确认任务写入 KV（或看到错误）。`--no-wait` 只接收 `202` 就返回，此时不会自动拆大区间。
+脚本收到 `202` 后会轮询 `/api/stats`、`/api/models`、`/api/comments`、`/api/googleplay`、`/api/appstore`、`/api/github` 或 `/api/gitcode` 的 `lastAttemptAt` 直到确认任务写入 KV（或看到错误）。`--no-wait` 只接收 `202` 就返回，此时不会自动拆大区间。
 
 ### 定时任务
 
@@ -479,6 +540,7 @@ pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay
 5. 每天额外调用一次 GitCode 仓库下载同步（`--dimension gitcode --listing forum-dock-gitcode-repository`），保存当日新增和累计；官方日期更新后执行即可。
 6. 每天额外调用一次评论同步（`--dimension comments --app forum-dock`），同时更新两个华为渠道的评论快照。
 7. 每天额外调用一次 Google Play 数据同步（`--dimension googleplay --listing forum-dock-google-play`），重新读取安装、设备、评分和评论月报。
+8. 每天额外调用一次 iOS App Store 数据同步（`--dimension appstore --listing forum-dock-ios-app-store`），更新 Sales 日报、App Analytics 设备数据和 Customer Reviews。
 
 页面接口是只读的，不能从页面触发需要凭证的同步。同步接口的 HMAC 密钥必须只放在调度器的秘密变量里。
 
@@ -506,6 +568,8 @@ pnpm build
    pnpm exec esa-cli secret put HUAWEI_COMMENT_CREDENTIAL_HUAWEI_COMMENT_MAIN -e production --stdin < /path/to/huawei-comment-client.json
    # Google Play 服务账号 JSON
    pnpm exec esa-cli secret put GOOGLE_PLAY_CREDENTIAL_GOOGLE_PLAY_REPORTS_READER -e production --stdin < /path/to/google-play-reports-reader.json
+   # App Store Connect Team API Key JSON（issuerId、keyId、privateKey；建议「管理」权限）
+   pnpm exec esa-cli secret put APP_STORE_CONNECT_CREDENTIAL_IOS_MAIN -e production --stdin < /path/to/app-store-connect-credential.json
    # 可选但建议：细粒度只读 Contents 的 GitHub Token
    printf '%s' "$GITHUB_TOKEN" | pnpm exec esa-cli secret put GITHUB_TOKEN -e production --stdin
    ```
@@ -532,6 +596,7 @@ pnpm build
    pnpm sync:trigger -- --listing forum-dock-gitcode-repository --dimension gitcode
    pnpm sync:trigger -- --app forum-dock --dimension comments
    pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay
+   pnpm sync:trigger -- --listing forum-dock-ios-app-store --dimension appstore
    ```
 
 首次日期回填是每 180 天一段，等上一段写入后再继续，避免覆盖并发写入。KV 传播最长约 300 秒；完成一段后页面可能短暂不显示新数据，刷新即可看到。
@@ -550,17 +615,18 @@ pnpm build
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/meta` | 应用、渠道（不含 appId、凭证引用、私钥、storeUrl 以外无敏感信息） |
-| GET | `/api/stats?app=forum-dock&from=YYYY-MM-DD&to=YYYY-MM-DD` | 按日明细和渠道合计（华为 + Google Play 映射）；无 `from/to` 时默认最近 30 天，以有数据的最新日期为终点 |
-| GET | `/api/models?app=forum-dock&from=YYYY-MM-DD&to=YYYY-MM-DD` | 机型 / 设备快照；支持华为鸿蒙和 Google Play，不支持机型维度的渠道为 `supported:false`；自选华为区间会按需补快照并缓存 |
+| GET | `/api/stats?app=forum-dock&from=YYYY-MM-DD&to=YYYY-MM-DD` | 按日明细和渠道合计（华为 + Google Play + iOS App Store）；无 `from/to` 时默认最近 30 天，以有数据的最新日期为终点 |
+| GET | `/api/models?app=forum-dock&from=YYYY-MM-DD&to=YYYY-MM-DD` | 机型 / 设备快照；支持华为鸿蒙、Google Play 和 iOS App Store，不支持机型维度的渠道为 `supported:false`；自选华为区间会按需补快照并缓存；iOS 在 Analytics 未生成时回退 Sales 设备类别 |
 | GET | `/api/update-log?app=forum-dock&limit=100` | 数据更新日志；`limit` 取 1–200，按时间倒序 |
-| GET | `/api/comments?app=forum-dock` | 华为安卓、华为鸿蒙与 Google Play 评论、评分和同步状态；不含凭据引用 |
+| GET | `/api/comments?app=forum-dock` | 华为安卓、华为鸿蒙、Google Play 与 iOS App Store 评论、评分和同步状态；不含凭据引用 |
 | GET | `/api/googleplay?app=forum-dock` | Google Play 安装、设备、评分、评论和同步状态；不含服务账号信息 |
+| GET | `/api/appstore?app=forum-dock` | iOS App Store Sales 日报、App Analytics 设备、评论和同步状态；不含 API 密钥 |
 | GET | `/api/github?app=forum-dock` | GitHub Release、产物累计下载和累计快照记录 |
 | GET | `/api/gitcode?app=forum-dock` | GitCode 仓库每日下载使用量、累计量和同步状态 |
 | GET | `/api/health` | 运行状态和服务器时间，不访问 KV |
 | POST | `/internal/sync` | HMAC 保护的同步入口；见上 |
 
-`StatsResponse` 中每个渠道带 `lastAttemptAt`、`lastSuccessAt`、`lastError`；页面顶部的“最后成功同步”按当前视图取对应渠道的 `lastSuccessAt` 最大值，以北京时间显示。华为渠道卡片显示各自的最后成功同步时间，评论、Google Play、GitHub 和 GitCode 视图也分别显示最后同步时间。
+`StatsResponse` 中每个渠道带 `lastAttemptAt`、`lastSuccessAt`、`lastError`；页面顶部的“最后成功同步”按当前视图取对应渠道的 `lastSuccessAt` 最大值，以北京时间显示。华为渠道卡片显示各自的最后成功同步时间，评论、Google Play、iOS App Store、GitHub 和 GitCode 视图也分别显示最后同步时间。
 
 ## 测试
 
@@ -570,7 +636,7 @@ pnpm typecheck
 pnpm build
 ```
 
-测试不调用外部服务（评论、Google Play、GitHub、GitCode 都通过模拟响应覆盖，包括分页、日期范围拆分、失败保留和 API 路由）。真实华为接口的只读联调用上面 `local:seed` 完成，密钥只来自环境变量。已验证 2024-08-30 至 2026-12-21 的华为安卓/鸿蒙接口、鸿蒙机型 5 个窗口、华为评论两套接口、Google Play 的安装/设备/评分/评论报表，以及机型合计与同区间按日合计一致。
+测试不调用外部服务（评论、Google Play、iOS App Store、GitHub、GitCode 都通过模拟响应覆盖，包括分页、日期范围拆分、失败保留和 API 路由）。真实接口的只读联调用上面 `local:seed` / 独立脚本完成，密钥只来自环境变量。已验证 2024-08-30 至 2026-12-21 的华为安卓/鸿蒙接口、鸿蒙机型 5 个窗口、华为评论两套接口、Google Play 的安装/设备/评分/评论报表、App Store Connect Sales 日报与 Customer Reviews；App Analytics 已创建请求，等待 Apple 生成首份实例后验证设备明细。
 
 ### 验证边界
 
@@ -580,4 +646,5 @@ pnpm build
 
 - 参考项目：[publish-apk](https://github.com/xuxiaowei-io/publish-apk)（MIT）的 `huawei downloads` 已实现并验证华为服务账号鉴权、180 天拆分、CSV 解析和字段口径；本项目复用其思路和测试场景，详见 [NOTICE.md](NOTICE.md)。
 - 华为：[HarmonyOS 应用下载安装报表 API](https://developer.huawei.com/consumer/cn/doc/App/agc-help-report-api-app-download-export-0000002271000737)、[HarmonyOS 3.1/4.0 及以下 / Android 下载安装报表 API](https://developer.huawei.com/consumer/cn/doc/appgallery-connect-references/agcapi-appdownloadexport-0000001158365059)。
+- Apple：[Sales Reports API](https://developer.apple.com/documentation/appstoreconnectapi/get-v1-salesreports)、[Analytics Reports API](https://developer.apple.com/help/app-store-connect-analytics/overview/analytics-reports-api)、[App Store Downloads 报表](https://developer.apple.com/documentation/analytics-reports/app-download)、[Customer Reviews API](https://developer.apple.com/documentation/appstoreconnectapi/customer-reviews)、[Product Type Identifiers](https://developer.apple.com/help/app-store-connect/reference/reporting/product-type-identifiers)。
 - ESA：[函数和 Pages](https://help.aliyun.com/zh/edge-security-acceleration/esa/user-guide/what-is-functions-and-pages/)、[KV 存储及限制](https://help.aliyun.com/zh/edge-security-acceleration/esa/user-guide/get-started-with-edge-kv)、[函数变量](https://help.aliyun.com/zh/edge-security-acceleration/esa/user-guide/function-variable)。

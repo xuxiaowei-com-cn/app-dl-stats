@@ -8,12 +8,15 @@ import {
 } from '../src/lib/url-state'
 
 describe('页面 URL 状态', () => {
-  it('六个统计维度映到独立路径', () => {
+  it('统计维度映到独立路径', () => {
     expect(dimensionFromPathname('/')).toBe('date')
     expect(dimensionFromPathname('/models')).toBe('model')
     expect(dimensionFromPathname('/comments')).toBe('comments')
     expect(dimensionFromPathname('/google-play')).toBe('googleplay')
     expect(dimensionFromPathname('/googleplay')).toBe('googleplay')
+    expect(dimensionFromPathname('/ios')).toBe('ios')
+    expect(dimensionFromPathname('/ios-app-store')).toBe('ios')
+    expect(dimensionFromPathname('/app-store')).toBe('ios')
     expect(dimensionFromPathname('/github')).toBe('github')
     expect(dimensionFromPathname('/gitcode')).toBe('gitcode')
     expect(dimensionFromPathname('/models/')).toBe('model')
@@ -21,6 +24,7 @@ describe('页面 URL 状态', () => {
     expect(pathForDimension('date')).toBe('/')
     expect(pathForDimension('comments')).toBe('/comments')
     expect(pathForDimension('googleplay')).toBe('/google-play')
+    expect(pathForDimension('ios')).toBe('/ios')
   })
 
   it('默认应用、默认周期和全部渠道不写进 URL', () => {
@@ -141,6 +145,20 @@ describe('页面 URL 状态', () => {
       dimension: 'googleplay', appId: 'forum-dock', period: 'custom',
       from: '2026-11-22', to: '2026-12-21', channels: [],
     })).toBe('/google-play?app=forum-dock&from=2026-11-22&to=2026-12-21&channels=')
+  })
+
+  it('iOS App Store 路由支持周期筛选和自定义日期', () => {
+    expect(buildCanonicalRouteUrl({
+      dimension: 'ios', appId: 'forum-dock', defaultAppId: 'forum-dock',
+      period: '7d', channels: ['forum-dock-ios-app-store'], defaultChannels: ['forum-dock-ios-app-store'],
+    })).toBe('/ios?period=7d')
+    expect(buildRouteUrl({
+      dimension: 'ios', appId: 'forum-dock', period: 'custom',
+      from: '2026-12-21', to: '2026-12-22', channels: [],
+    })).toBe('/ios?app=forum-dock&from=2026-12-21&to=2026-12-22&channels=')
+    expect(readRouteState('https://example.test/ios?from=2026-12-21&to=2026-12-22')).toMatchObject({
+      dimension: 'ios', from: '2026-12-21', to: '2026-12-22',
+    })
   })
 
   it('机型 / 设备路由支持自定义日期', () => {

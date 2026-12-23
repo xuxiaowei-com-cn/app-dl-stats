@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
 import { handleRequest } from '../server/app'
-import { APPS_CONFIG, googlePlayCredentialEnvName } from '../server/config'
+import { APPS_CONFIG, appStoreCredentialEnvName, googlePlayCredentialEnvName } from '../server/config'
 import { FileKV } from './lib/file-kv'
 
 const port = Number(process.env.PORT ?? '8787')
@@ -24,6 +24,19 @@ if (localEnv.GOOGLE_PLAY_SERVICE_ACCOUNT_FILE !== undefined && localEnv.GOOGLE_P
     for (const listing of app.listings) {
       if (listing.provider !== 'google-play' || listing.credential === undefined) continue
       const envName = googlePlayCredentialEnvName(listing.credential)
+      if (localEnv[envName] === undefined) localEnv[envName] = raw
+    }
+  }
+}
+if (
+  localEnv.APP_STORE_CONNECT_CREDENTIAL_FILE !== undefined &&
+  localEnv.APP_STORE_CONNECT_CREDENTIAL_FILE !== ''
+) {
+  const raw = readFileSync(localEnv.APP_STORE_CONNECT_CREDENTIAL_FILE, 'utf8')
+  for (const app of APPS_CONFIG.apps) {
+    for (const listing of app.listings) {
+      if (listing.provider !== 'ios-app-store' || listing.credential === undefined) continue
+      const envName = appStoreCredentialEnvName(listing.credential)
       if (localEnv[envName] === undefined) localEnv[envName] = raw
     }
   }

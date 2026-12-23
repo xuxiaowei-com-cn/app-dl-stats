@@ -15,6 +15,11 @@ import {
   resolveGooglePlayCredential,
   syncGooglePlayListing,
 } from '../server/googleplay'
+import {
+  parseAppStoreCredential,
+  resolveAppStoreCredential,
+  syncAppStoreListing,
+} from '../server/appstore'
 import { FileKV } from './lib/file-kv'
 import { createLocalCredentialResolver } from './lib/local-credentials'
 
@@ -28,6 +33,7 @@ interface Options {
   gitcode: boolean
   comments: boolean
   googleplay: boolean
+  appstore: boolean
   help: boolean
 }
 
@@ -46,6 +52,7 @@ function showHelp(): void {
     '  --gitcode            同步 GitCode 仓库下载每日统计',
     '  --comments           同步华为安卓 / 鸿蒙应用市场评论',
     '  --googleplay         同步 Google Play 安装、设备、评分和评论报表',
+    '  --appstore           同步 iOS App Store 的 Sales 日报、设备数据和评论',
     '  --help               显示帮助',
     '',
     '凭证：设置 HUAWEI_SERVICE_ACCOUNT_FILE 指向华为服务账号 private.json，',
@@ -53,6 +60,7 @@ function showHelp(): void {
     '评论使用独立的 commentCredential，对应 HUAWEI_COMMENT_CREDENTIAL_<名称> JSON。',
     'Google Play 使用 credential，对应 GOOGLE_PLAY_CREDENTIAL_<名称> JSON，',
     '也可用 GOOGLE_PLAY_SERVICE_ACCOUNT_FILE 指向服务账号 JSON 文件。',
+    'iOS App Store 也可用 APP_STORE_CONNECT_CREDENTIAL_FILE 指向 API 密钥 JSON 文件。',
   ].join('\n'))
 }
 
@@ -70,6 +78,7 @@ function parseCliOptions(): Options {
       gitcode: { type: 'boolean', default: false },
       comments: { type: 'boolean', default: false },
       googleplay: { type: 'boolean', default: false },
+      appstore: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
     allowPositionals: false,
@@ -82,6 +91,7 @@ function parseCliOptions(): Options {
     gitcode: values.gitcode ?? false,
     comments: values.comments ?? false,
     googleplay: values.googleplay ?? false,
+    appstore: values.appstore ?? false,
     help: values.help ?? false,
   }
 }
@@ -238,6 +248,37 @@ async function main(): Promise<number> {
         } catch (error) {
           failures += 1
           console.error(`同步 ${listing.id} Google Play 数据失败：${rangeLimitError(error)}`)
+        }
+      }
+    }
+  }
+
+  if (options.appstore) {
+    console.log('\niOS App Store')
+    for (const app of APPS_CONFIG.apps) {
+      for (const listing of app.listings) {
+        if (listing.provider !== 'ios-app-store') continue
+        try {
+          const file = process.env.APP_STORE_CONNECT_CREDENTIAL_FILE
+          const credential = file !== undefined && file !== ''
+            ? parseAppStoreCredential(readFileSync(file, 'utf8'))
+            : resolveAppStoreCredential(process.env, listing.credential)
+          const ranges = fromArg !== undefined && toArg !== undefined
+            ? splitInclusiveRanges(fromArg, toArg, 180)
+            : [null]
+          for (const range of ranges) {
+            const result = await syncAppStoreListing({
+              listing,
+              kv,
+              credential,
+              now,
+              ...(range === null ? {} : { from: range.from, to: range.to }),
+            })
+            console.log(`  ${listing.id}: ${result.days} 个报告日，${result.devices} 个设备，${result.reviews} 条评论${result.analyticsPending ? '，App Analytics 待生成' : ''}`)
+          }
+        } catch (error) {
+          failures += 1
+          console.error(`同步 ${listing.id} iOS App Store 数据失败：${rangeLimitError(error)}`)
         }
       }
     }

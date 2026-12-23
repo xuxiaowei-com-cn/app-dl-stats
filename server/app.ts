@@ -51,6 +51,14 @@ import {
   syncGooglePlayListing,
   type GooglePlayServiceAccount,
 } from './googleplay'
+import {
+  appStoreListingSnapshot,
+  buildAppStoreResponse,
+  readAppStoreSnapshot,
+  resolveAppStoreCredential,
+  syncAppStoreListing,
+  type AppStoreConnectCredential,
+} from './appstore'
 import { buildUpdateLogResponse, UPDATE_LOG_LIMIT } from './update-log'
 
 function isHuaweiListing(listing: AppConfig['listings'][number]): boolean {
@@ -151,13 +159,19 @@ async function handleStats(
   if (app === undefined) throw new AppError('app_not_found', '没有找到该 APP', 404)
   const kv = getKv(deps)
   const datedListings = app.listings.filter((listing) =>
-    isHuaweiListing(listing) || listing.provider === 'google-play',
+    isHuaweiListing(listing) ||
+    listing.provider === 'google-play' ||
+    listing.provider === 'ios-app-store',
   )
-  const snapshots = await Promise.all(datedListings.map(async (listing) =>
-    listing.provider === 'google-play'
-      ? googlePlayListingSnapshot(listing, await readGooglePlaySnapshot(kv, listing))
-      : await readSnapshot(kv, listing),
-  ))
+  const snapshots = await Promise.all(datedListings.map(async (listing) => {
+    if (listing.provider === 'google-play') {
+      return googlePlayListingSnapshot(listing, await readGooglePlaySnapshot(kv, listing))
+    }
+    if (listing.provider === 'ios-app-store') {
+      return appStoreListingSnapshot(listing, await readAppStoreSnapshot(kv, listing))
+    }
+    return await readSnapshot(kv, listing)
+  }))
   const now = deps.now?.() ?? new Date()
   const range = resolveQueryRange(
     datedListings,
@@ -370,11 +384,25 @@ async function handleGooglePlay(
   )
 }
 
+async function handleAppStore(
+  url: URL,
+  deps: EdgeDependencies,
+  config: AppsConfig,
+): Promise<Response> {
+  const appId = url.searchParams.get('app') ?? config.apps[0]?.id
+  if (appId === null || appId === undefined) {
+    throw new AppError('app_not_found', '没有可用的 APP 配置', 404)
+  }
+  return jsonResponse(
+    await buildAppStoreResponse(config, appId, getKv(deps), deps.now?.() ?? new Date()),
+  )
+}
+
 const MODEL_WINDOW_KEYS = new Set(['7d', '30d', '90d', '365d', 'all'])
 
 function parseSyncRequest(raw: string, config: AppsConfig): {
   targets: ReturnType<typeof listTargets>
-  dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode'
+  dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'appstore' | 'github' | 'gitcode'
   from?: string
   to?: string
   window?: string
@@ -405,13 +433,15 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
   const targets = listTargets(config, { ...(appId === undefined ? {} : { appId }), ...(listingId === undefined ? {} : { listingId }) })
   if (targets.length === 0) throw new AppError('nothing_to_sync', '没有匹配的渠道', 400)
 
-  const dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode' =
+  const dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'appstore' | 'github' | 'gitcode' =
     input.dimension === 'model'
       ? 'model'
       : input.dimension === 'comments'
         ? 'comments'
         : input.dimension === 'googleplay'
           ? 'googleplay'
+        : input.dimension === 'appstore'
+          ? 'appstore'
       : input.dimension === 'github'
         ? 'github'
         : input.dimension === 'gitcode'
@@ -423,10 +453,11 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
     input.dimension !== 'model' &&
     input.dimension !== 'comments' &&
     input.dimension !== 'googleplay' &&
+    input.dimension !== 'appstore' &&
     input.dimension !== 'github' &&
     input.dimension !== 'gitcode'
   ) {
-    throw new AppError('invalid_dimension', 'dimension 只支持 date、model、comments、googleplay、github 或 gitcode', 400)
+    throw new AppError('invalid_dimension', 'dimension 只支持 date、model、comments、googleplay、appstore、github 或 gitcode', 400)
   }
   if (dimension === 'github') {
     if (input.from !== undefined || input.to !== undefined || input.window !== undefined) {
@@ -463,7 +494,7 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
     return { targets, dimension, window }
   }
   if (input.window !== undefined) {
-    throw new AppError('invalid_body', '按日同步不能传 window，请改用 from/to', 400)
+    throw new AppError('invalid_body', '按日同步和 iOS App Store 同步不能传 window，请改用 from/to', 400)
   }
 
   let from: string | undefined
@@ -491,7 +522,7 @@ function parseSyncRequest(raw: string, config: AppsConfig): {
   }
   return {
     targets,
-    dimension: 'date',
+    dimension,
     ...(from === undefined ? {} : { from }),
     ...(to === undefined ? {} : { to }),
   }
@@ -715,6 +746,50 @@ async function handleSync(
     return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runGooglePlayJobs() })
   }
 
+  if (parsed.dimension === 'appstore') {
+    const appStoreTargets = parsed.targets.filter(
+      ({ listing }) => listing.provider === 'ios-app-store',
+    )
+    if (appStoreTargets.length === 0) {
+      throw new AppError('unsupported_provider', 'iOS App Store 同步只支持 ios-app-store 渠道', 400)
+    }
+    const credentials = new Map<string, AppStoreConnectCredential>()
+    for (const { listing } of appStoreTargets) {
+      credentials.set(listing.id, resolveAppStoreCredential(deps.env, listing.credential))
+    }
+    const jobs = appStoreTargets.map(({ app, listing }) => ({
+      appId: app.id,
+      listingId: listing.id,
+      dimension: 'appstore',
+      ...(parsed.from === undefined ? {} : { from: parsed.from, to: parsed.to }),
+    }))
+    const runAppStoreJobs = async () => {
+      const results: Array<Record<string, unknown>> = []
+      for (const { listing } of appStoreTargets) {
+        try {
+          const result = await syncAppStoreListing({
+            listing,
+            kv,
+            credential: credentials.get(listing.id) as AppStoreConnectCredential,
+            now,
+            ...(parsed.from === undefined ? {} : { from: parsed.from, to: parsed.to }),
+            fetchImpl: deps.fetchImpl,
+          })
+          results.push({ ok: true, ...result })
+        } catch (error) {
+          const body = errorBody(error)
+          results.push({ ok: false, listingId: listing.id, code: body.code, message: body.message })
+        }
+      }
+      return results
+    }
+    if (deps.context?.waitUntil !== undefined) {
+      deps.context.waitUntil(runAppStoreJobs())
+      return jsonResponse({ accepted: true, startedAt: now.toISOString(), jobs }, 202)
+    }
+    return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runAppStoreJobs() })
+  }
+
   if (parsed.dimension === 'github') {
     const githubTargets = parsed.targets.filter(({ listing }) => listing.provider === 'github-releases')
     if (githubTargets.length === 0) {
@@ -839,6 +914,9 @@ export async function handleRequest(
     }
     if (request.method === 'GET' && url.pathname === '/api/googleplay') {
       return await handleGooglePlay(url, deps, config)
+    }
+    if (request.method === 'GET' && url.pathname === '/api/appstore') {
+      return await handleAppStore(url, deps, config)
     }
     if (request.method === 'GET' && url.pathname === '/api/health') {
       return jsonResponse({ ok: true, time: (deps.now?.() ?? new Date()).toISOString() })

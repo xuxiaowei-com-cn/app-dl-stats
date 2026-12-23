@@ -169,7 +169,7 @@ const filteredComments = computed(() => {
   return rangeComments.value.filter((comment) => {
     if (ratingFilter.value !== 'all' && comment.rating !== Number(ratingFilter.value)) return false
     if (query === '') return true
-    return [comment.title ?? '', comment.content, comment.phoneType, comment.version, comment.language ?? '', comment.sourceLabel]
+    return [comment.title ?? '', comment.content, comment.phoneType, comment.version, comment.language ?? '', comment.countryCode ?? '', comment.sourceLabel]
       .some((value) => value.toLowerCase().includes(query))
   })
 })
@@ -230,7 +230,7 @@ defineExpose({ refresh: loadComments })
     <div v-if="data === null && loading" class="panel comments-state">
       <p class="eyebrow">APP STORE COMMENTS / 评论</p>
       <h2>正在读取应用商店评论</h2>
-      <p>正在读取已同步的华为和 Google Play 评论…</p>
+      <p>正在读取已同步的华为、Google Play 和 iOS App Store 评论…</p>
     </div>
 
     <div v-else-if="data === null && errorMessage" class="panel comments-state">
@@ -266,15 +266,16 @@ defineExpose({ refresh: loadComments })
       <section v-if="selectedListings.length === 0" class="panel comments-state">
         <p class="eyebrow">NO SOURCE SELECTED</p>
         <h2>没有选中评论渠道</h2>
-        <p>请在上方渠道中至少选择一个华为安卓、华为鸿蒙或 Google Play 渠道。</p>
+        <p>请在上方渠道中至少选择一个华为安卓、华为鸿蒙、Google Play 或 iOS App Store 渠道。</p>
       </section>
 
       <section v-else-if="!hasSyncedAny" class="panel comments-state">
         <p class="eyebrow">NO COMMENTS YET</p>
         <h2>还没有同步应用商店评论</h2>
-        <p>先通过受保护的同步入口拉取华为评论，或同步 Google Play 的评论月报。</p>
+        <p>先通过受保护的同步入口拉取华为评论、同步 Google Play 的评论月报，或同步 iOS App Store 数据。</p>
         <code>pnpm sync:trigger -- --dimension comments
-pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay</code>
+pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay
+pnpm sync:trigger -- --listing forum-dock-ios-app-store --dimension appstore</code>
       </section>
 
       <template v-else>
@@ -358,8 +359,8 @@ pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay</co
                 <p v-else-if="!comment.title" class="comment-content comment-content-empty">该用户只留下了评分，没有文字评论。</p>
 
                 <div class="comment-meta">
-                  <span>版本 {{ comment.version || '—' }}</span>
-                  <span>{{ comment.provider === 'google-play' ? '设备' : '机型' }} {{ comment.phoneType || '—' }}</span>
+                  <span v-if="comment.version">版本 {{ comment.version }}</span>
+                  <span v-if="comment.phoneType">{{ comment.provider === 'google-play' ? '设备' : '机型' }} {{ comment.phoneType }}</span>
                   <span v-if="comment.countryCode">国家/地区 {{ comment.countryCode }}</span>
                   <span v-if="comment.language">语言 {{ comment.language }}</span>
                 </div>
@@ -426,9 +427,9 @@ pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay</co
               <p class="eyebrow">READ THE REVIEWS / 口径</p>
               <h2>评论怎么读</h2>
               <ul class="comment-notes">
-                <li><strong>数据来源</strong><span>华为 AppGallery Comments API 与 Google Play 的 reviews 月度 CSV；展示已经同步的评论、评分与开发者回复。</span></li>
-                <li><strong>时间范围</strong><span>使用页面上方的 UTC 日期范围筛选；Google Play 评论也由提交时间戳转换为 UTC。Google Play 详情页的安装数据仍按 PT。</span></li>
-                <li><strong>地区与缺失字段</strong><span>华为评论仅同步中国区（CN）；Google Play 评论没有国家/地区、点赞数等字段，缺失字段不显示，也不按 0 处理。</span></li>
+                <li><strong>数据来源</strong><span>华为 AppGallery Comments API、Google Play 的 reviews 月度 CSV 与 App Store Connect Customer Reviews API；展示已经同步的评论、评分与开发者回复。</span></li>
+                <li><strong>时间范围</strong><span>使用页面上方的 UTC 日期范围筛选；Google Play 评论由提交时间戳转换为 UTC，iOS 评论由 App Store Connect 的 createdDate 转换为 UTC。Google Play 详情页的安装数据仍按 PT。</span></li>
+                <li><strong>地区与缺失字段</strong><span>华为评论仅同步中国区（CN）；Google Play 评论没有国家/地区、点赞数等字段；iOS 评论没有机型、版本、语言等字段，缺失字段不显示，也不按 0 处理。</span></li>
                 <li><strong>评分口径</strong><span>平均评分和评分分布按当前 UTC 范围的评论样本计算，不是应用市场的官方总评分。</span></li>
                 <li><strong>显示边界</strong><span>页面展示的是应用市场公开评论内容；评论与评分不代表安装量。</span></li>
               </ul>

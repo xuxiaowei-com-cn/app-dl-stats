@@ -53,6 +53,17 @@
           "repository": "xuxiaowei-io/discourse-app-release",
           "statsFrom": "2026-10-08",
           "storeUrl": "https://gitcode.com/xuxiaowei-io/discourse-app-release"
+        },
+        {
+          "id": "forum-dock-ios-app-store",
+          "provider": "ios-app-store",
+          "label": "iOS App Store",
+          "appId": "6824755407",
+          "credential": "ios-main",
+          "vendorNumber": "93373460",
+          "sku": "io.xuxiaowei.www",
+          "statsFrom": "2026-12-21",
+          "storeUrl": "https://apps.apple.com/cn/app/id6824755407"
         }
       ]
     }

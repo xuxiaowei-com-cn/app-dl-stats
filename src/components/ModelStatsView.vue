@@ -15,6 +15,7 @@ const emit = defineEmits<{
 }>()
 
 interface ActiveSnapshot {
+  listingId: string
   label: string
   provider: ProviderId
   snapshot: PublicDeviceSnapshot
@@ -69,7 +70,7 @@ const activeSnapshots = computed<ActiveSnapshot[]>(() => {
     const snapshot = listing.snapshots[0]
     return snapshot === undefined
       ? []
-      : [{ label: listing.label, provider: listing.provider, snapshot }]
+      : [{ listingId: listing.id, label: listing.label, provider: listing.provider, snapshot }]
   })
 })
 
@@ -228,7 +229,7 @@ defineExpose({ refresh: loadModels })
     <div v-if="data === null && loading" class="panel model-intro-panel">
       <p class="eyebrow">MODEL / DEVICE DISTRIBUTION / 机型 / 设备</p>
       <h2>正在读取机型 / 设备快照…</h2>
-      <p>机型 / 设备统计来自华为鸿蒙官方报表和 Google Play 设备月报，正在从 ESA KV 加载。</p>
+      <p>机型 / 设备统计来自华为鸿蒙官方报表、Google Play 设备月报和 App Store Connect App Analytics，正在从 ESA KV 加载。</p>
     </div>
 
     <div v-else-if="errorMessage && data === null" class="panel model-intro-panel">
@@ -262,14 +263,14 @@ defineExpose({ refresh: loadModels })
       <section v-if="supportedSelected.length === 0" class="panel model-empty">
         <p class="eyebrow">MODEL DIMENSION</p>
         <h2>需要选择支持机型 / 设备维度的来源</h2>
-        <p>机型 / 设备统计支持<strong>华为鸿蒙 5+</strong>的官方下载安装报表和 <strong>Google Play</strong> 的安装设备月报。请在上方“渠道”中选择支持该维度的来源。</p>
+        <p>机型 / 设备统计支持<strong>华为鸿蒙 5+</strong>的官方下载安装报表、<strong>Google Play</strong> 的安装设备月报和 <strong>iOS App Store</strong> 的 App Analytics 下载报表。请在上方“渠道”中选择支持该维度的来源。</p>
         <p class="model-constraint">华为安卓 / HarmonyOS 3.1/4.0 及以下的下载报表不支持 groupBy=deviceName；Google Play 返回的是设备代号。</p>
       </section>
 
       <section v-else-if="activeSnapshots.length === 0" class="panel model-empty">
         <p class="eyebrow">NO MODEL SNAPSHOT</p>
         <h2>这个日期范围还没有机型 / 设备快照</h2>
-        <p>华为鸿蒙的机型数据是“查询区间内的官方汇总”，该日期范围还没有同步过机型快照；Google Play 的设备数据来自每日月报。</p>
+        <p>华为鸿蒙的机型数据是“查询区间内的官方汇总”，该日期范围还没有同步过机型快照；Google Play 的设备数据来自每日月报；iOS 设备数据来自 App Store Connect App Analytics，首批报告可能需要等待约 1–2 天。</p>
         <code>pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension model --window 30d</code>
       </section>
 
@@ -279,7 +280,9 @@ defineExpose({ refresh: loadModels })
           <span v-for="item in activeSnapshots" :key="`range:${item.provider}`">
             <template v-if="activeSnapshots.length > 1">{{ item.label }}：</template>
             {{ formatDateDot(item.snapshot.from) }} — {{ formatDateDot(item.snapshot.to) }}
-            <small>{{ item.provider === 'google-play' ? 'PT' : 'UTC' }}</small>
+            <small>{{ item.provider === 'ios-app-store'
+              ? (data.listings.find((listing) => listing.id === item.listingId)?.deviceDateBasis ?? 'UTC')
+              : item.provider === 'google-play' ? 'PT' : 'UTC' }}</small>
           </span>
           <span>快照于 {{ fullSyncDate(fetchedAt) }} <small>北京时间</small></span>
         </div>
@@ -294,12 +297,12 @@ defineExpose({ refresh: loadModels })
           <article class="model-stat">
             <span class="model-stat-label"><i class="metric-dot metric-dot-new" />新下载 / 安装</span>
             <strong>{{ numberFormat(totals.newDownloads) }}</strong>
-            <span class="model-stat-note">华为：卸载后重新下载也计入</span>
+            <span class="model-stat-note">华为：卸载后重新下载也计入；iOS：首次下载 + 重新下载</span>
           </article>
           <article class="model-stat">
             <span class="model-stat-label"><i class="metric-dot metric-dot-update" />更新下载 / 更新</span>
             <strong>{{ numberFormat(totals.updateDownloads) }}</strong>
-            <span class="model-stat-note">华为：总下载 − 新下载；Google Play：Update events</span>
+            <span class="model-stat-note">华为：总下载 − 新下载；Google Play：Update events；iOS：手动 + 自动更新</span>
           </article>
           <article class="model-stat">
             <span class="model-stat-label">上报数据的机型 / 设备</span>
@@ -380,11 +383,11 @@ defineExpose({ refresh: loadModels })
           <p class="eyebrow">ABOUT THE MODEL DATA / 口径</p>
           <h3>机型 / 设备数据的边界</h3>
           <div class="model-notes-grid">
-            <p><strong>数据来自哪里。</strong> 华为鸿蒙来自官方 groupBy=deviceName 的区间汇总；Google Play 来自 installs 月报的设备日数据，按当前窗口汇总为设备代号。</p>
+            <p><strong>数据来自哪里。</strong> 华为鸿蒙来自官方 groupBy=deviceName 的区间汇总；Google Play 来自 installs 月报的设备日数据，按当前窗口汇总为设备代号；iOS 优先来自 App Store Connect App Analytics 的 App Downloads 日报设备维度，Analytics 尚未生成时先用 Sales 日报的 Device 设备类别（如 iPhone、Desktop）。</p>
             <p><strong>华为安卓没有机型维度。</strong> 华为安卓 / HarmonyOS 3.1/4.0 及以下的下载安装报表只支持 date 分组；Google Play 作为独立来源展示设备分布。</p>
-            <p><strong>名称口径不同。</strong> 华为返回正式机型名，空名称归入“（未命名机型）”；Google Play 返回设备代号（如 houji、pudding、unknown），不等同于市场商品名。两种来源不会合并同名行。</p>
-            <p><strong>不是用户数。</strong> 华为是下载成功次数，Google Play 是 Install events / Update events；新增、更新分别展示，合计 = 新下载/安装 + 更新。</p>
-            <p><strong>同一日期范围。</strong> 华为鸿蒙与 Google Play 共用页面顶部的日期范围；华为自选区间没有快照时会按需向官方拉取，Google Play 从每日设备数据汇总。Google Play 月报存在延迟，区间内的末尾日期可能尚未返回。</p>
+            <p><strong>名称口径不同。</strong> 华为返回正式机型名，空名称归入“（未命名机型）”；Google Play 返回设备代号（如 houji、pudding、unknown），不等同于市场商品名；iOS 使用 Apple 报表的 Device 值。不同来源不会合并同名行。</p>
+            <p><strong>不是用户数。</strong> 华为是下载成功次数，Google Play 是 Install events / Update events，iOS 是 App Downloads 的下载单位（首次下载 + 重新下载）和更新单位（手动 + 自动）；新增、更新分别展示，合计 = 新下载/安装 + 更新。</p>
+            <p><strong>同一日期范围。</strong> 华为鸿蒙、Google Play 与 iOS App Store 共用页面顶部的日期范围；华为自选区间没有快照时会按需向官方拉取，Google Play 从每日设备数据汇总，iOS 从 App Analytics 每日设备数据汇总（未生成时使用 Sales 设备类别）。Google Play 月报和 iOS App Analytics 都可能延迟；iOS App Analytics 日期使用 UTC，Sales 设备类别使用 PT。</p>
           </div>
         </div>
       </template>

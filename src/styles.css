@@ -223,6 +223,7 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
 .listing-pill.active .pill-dot-github { background: var(--ink); }
 .listing-pill.active .pill-dot-gitcode { background: #b0602b; }
 .listing-pill.active .pill-dot-google { background: #34a853; }
+.listing-pill.active .pill-dot-ios { background: #4f6b8a; }
 .text-button { padding: 4px 2px; border: 0; background: transparent; color: var(--muted); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
 .text-button:hover { color: var(--forest); }
 .custom-range { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
@@ -295,6 +296,7 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
 .source-icon-android { background: #ad782e; }
 .source-icon-harmony { background: var(--forest); }
 .source-icon-google { background: #34a853; }
+.source-icon-ios { background: #4f6b8a; }
 .source-names { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
 .source-names strong { font-size: 14px; font-weight: 650; white-space: nowrap; }
 .source-names em { color: var(--muted); font-size: 9px; font-style: normal; letter-spacing: 0.03em; white-space: nowrap; }

@@ -17,12 +17,15 @@ const PROVIDERS: ProviderId[] = [
   'huawei-android',
   'huawei-harmony',
   'google-play',
+  'ios-app-store',
   'github-releases',
   'gitcode-repository',
 ]
 const GITHUB_REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 const ANDROID_PACKAGE_NAME = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/
 const GOOGLE_PLAY_REPORT_BUCKET = /^pubsite_prod_(?:rev_)?\d{10,}$/
+const APPLE_APP_ID = /^\d{6,12}$/
+const APPLE_VENDOR_NUMBER = /^\d{6,12}$/
 
 function fail(message: string): never {
   throw new Error(`config/apps.json: ${message}`)
@@ -57,7 +60,29 @@ function validateListing(raw: unknown, expectedProvider?: ProviderId): ListingCo
     label: label.trim(),
     statsFrom,
   }
-  if (provider === 'google-play') {
+  if (provider === 'ios-app-store') {
+    if (value.packageName !== undefined || value.reportBucket !== undefined) {
+      fail(`listing ${id} 不是 Google Play 渠道，不能配置 packageName 或 reportBucket`)
+    }
+    if (value.repository !== undefined) fail(`listing ${id} 的 iOS App Store 渠道不使用 repository`)
+    if (value.commentCredential !== undefined) fail(`listing ${id} 的 iOS App Store 渠道不使用 commentCredential`)
+    if (typeof appId !== 'string' || !APPLE_APP_ID.test(appId)) {
+      fail(`listing ${id} 的 appId 必须是 App Store 的数字 Apple ID`)
+    }
+    if (typeof credential !== 'string' || !SAFE_CREDENTIAL.test(credential)) {
+      fail(`listing ${id} 的 credential 引用格式无效`)
+    }
+    if (typeof value.vendorNumber !== 'string' || !APPLE_VENDOR_NUMBER.test(value.vendorNumber)) {
+      fail(`listing ${id} 的 vendorNumber 必须是数字的 App Store Connect Vendor Number`)
+    }
+    if (typeof value.sku !== 'string' || value.sku.trim() === '' || value.sku.length > 100) {
+      fail(`listing ${id} 的 sku 必须是非空的 App Store Connect SKU`)
+    }
+    result.appId = appId
+    result.credential = credential
+    result.vendorNumber = value.vendorNumber
+    result.sku = value.sku.trim()
+  } else if (provider === 'google-play') {
     if (value.appId !== undefined) fail(`listing ${id} 的 Google Play 渠道不使用 appId，请填 packageName`)
     if (value.repository !== undefined) fail(`listing ${id} 的 Google Play 渠道不使用 repository`)
     if (value.commentCredential !== undefined) fail(`listing ${id} 的 Google Play 渠道不使用 commentCredential`)
@@ -224,6 +249,14 @@ export function googlePlayCredentialEnvName(reference: string): string {
     throw new Error('Google Play 凭证引用名称无效')
   }
   return `GOOGLE_PLAY_CREDENTIAL_${reference.toUpperCase().replaceAll('-', '_')}`
+}
+
+/** App Store Connect API 密钥引用 → ESA 加密函数变量的键名。 */
+export function appStoreCredentialEnvName(reference: string): string {
+  if (!SAFE_CREDENTIAL.test(reference)) {
+    throw new Error('App Store Connect 凭证引用名称无效')
+  }
+  return `APP_STORE_CONNECT_CREDENTIAL_${reference.toUpperCase().replaceAll('-', '_')}`
 }
 
 export function safeId(value: string): string {

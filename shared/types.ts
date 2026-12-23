@@ -2,6 +2,7 @@ export type ProviderId =
   | 'huawei-android'
   | 'huawei-harmony'
   | 'google-play'
+  | 'ios-app-store'
   | 'github-releases'
   | 'gitcode-repository'
 
@@ -19,6 +20,10 @@ export interface ListingConfig {
   packageName?: string
   /** Google Play Console 报表所在的 Cloud Storage 桶。 */
   reportBucket?: string
+  /** App Store Connect 的 Vendor Number（Sales and Trends 报告使用）。 */
+  vendorNumber?: string
+  /** App Store Connect 的 SKU，用来从 Vendor Number 下的销售报告中筛选这个 App。 */
+  sku?: string
   storeUrl?: string
   /** 该 APP 在该商店渠道的统计起点（UTC 日期，含）。早于该日期的数据不读取、不展示。 */
   statsFrom: string
@@ -54,7 +59,7 @@ export interface SyncErrorRecord {
   consecutiveFailures?: number
 }
 
-export type DataUpdateDimension = 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode'
+export type DataUpdateDimension = 'date' | 'model' | 'comments' | 'googleplay' | 'appstore' | 'github' | 'gitcode'
 
 export interface DataUpdateLogEntry {
   id: string
@@ -141,6 +146,8 @@ export interface PublicDeviceSnapshot {
 export interface ModelListing extends PublicListing {
   supported: boolean
   supportsDeviceName: boolean
+  /** iOS App Analytics 未生成前使用 Sales 日报设备类别时，日期为 PT。 */
+  deviceDateBasis?: 'UTC' | 'PT'
   snapshots: PublicDeviceSnapshot[]
   lastAttemptAt: string | null
   lastSuccessAt: string | null
@@ -430,6 +437,67 @@ export interface GooglePlayResponse {
   generatedAt: string
   app: PublicApp
   listings: GooglePlayListingStats[]
+}
+
+export interface AppStoreDay extends DailyDownloadCounts {
+  /** Product Type Identifier 以 1 开头的首次下载单位。 */
+  firstDownloads: number
+  /** Product Type Identifier 以 3 开头的重新下载单位。 */
+  redownloads: number
+}
+
+export interface AppStoreDeviceDay {
+  date: string
+  device: string
+  newDownloads: number
+  updateDownloads: number
+  totalDownloads: number
+}
+
+export interface AppStoreReview {
+  id: string
+  rating: number
+  title: string
+  text: string
+  territory: string
+  /** UTC 毫秒时间戳。 */
+  submittedAt: number
+  developerReply: string | null
+  developerReplyAt: number | null
+}
+
+export interface AppStoreSnapshot {
+  schemaVersion: 1
+  listingId: string
+  appleId: string
+  days: Record<string, AppStoreDay>
+  deviceDays: Record<string, AppStoreDeviceDay>
+  reviews: AppStoreReview[]
+  /** 已处理过的 App Analytics 报告最新 processingDate。 */
+  analyticsProcessedThrough: string | null
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+  updatedAt: string | null
+}
+
+export interface AppStoreListingStats extends PublicListing {
+  appleId: string
+  days: AppStoreDay[]
+  deviceDays: AppStoreDeviceDay[]
+  reviews: AppStoreReview[]
+  analyticsProcessedThrough: string | null
+  lastAttemptAt: string | null
+  lastSuccessAt: string | null
+  lastError: SyncErrorRecord | null
+  updatedAt: string | null
+}
+
+export interface AppStoreResponse {
+  schemaVersion: 1
+  generatedAt: string
+  app: PublicApp
+  listings: AppStoreListingStats[]
 }
 
 export interface ApiErrorBody {

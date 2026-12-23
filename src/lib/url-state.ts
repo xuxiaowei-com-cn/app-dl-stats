@@ -1,4 +1,4 @@
-export type Dimension = 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode'
+export type Dimension = 'date' | 'model' | 'comments' | 'googleplay' | 'ios' | 'github' | 'gitcode'
 
 export const PERIOD_KEYS = ['7d', '30d', '90d', '365d', 'all'] as const
 export type PeriodKey = (typeof PERIOD_KEYS)[number]
@@ -8,6 +8,7 @@ const DIMENSION_PATHS: Record<Dimension, string> = {
   model: '/models',
   comments: '/comments',
   googleplay: '/google-play',
+  ios: '/ios',
   github: '/github',
   gitcode: '/gitcode',
 }
@@ -19,6 +20,9 @@ const PATH_DIMENSIONS = new Map<string, Dimension>([
   ['/comments', 'comments'],
   ['/google-play', 'googleplay'],
   ['/googleplay', 'googleplay'],
+  ['/ios', 'ios'],
+  ['/ios-app-store', 'ios'],
+  ['/app-store', 'ios'],
   ['/github', 'github'],
   ['/gitcode', 'gitcode'],
 ])
@@ -86,12 +90,12 @@ export function readRouteState(input: string | URL): RouteState {
 export function buildRouteUrl(input: RouteHref): string {
   const query = new URLSearchParams()
   if (input.appId !== undefined && input.appId !== '') query.set('app', input.appId)
-  if ((input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments' || input.dimension === 'googleplay') &&
+  if ((input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments' || input.dimension === 'googleplay' || input.dimension === 'ios') &&
     input.period === 'custom' && input.from && input.to) {
     query.set('from', input.from)
     query.set('to', input.to)
   } else if (
-    (input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments' || input.dimension === 'googleplay') &&
+    (input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments' || input.dimension === 'googleplay' || input.dimension === 'ios') &&
     input.period !== undefined &&
     input.period !== 'custom'
   ) {
@@ -111,8 +115,8 @@ function sameChannels(left: readonly string[], right: readonly string[]): boolea
 /** 默认状态不写进 URL；只记录用户改过的值。 */
 export function buildCanonicalRouteUrl(input: CanonicalRouteHref): string {
   const hasPeriod = input.dimension === 'date' || input.dimension === 'model' ||
-    input.dimension === 'comments' || input.dimension === 'googleplay'
-  const isCustom = (input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments' || input.dimension === 'googleplay') &&
+    input.dimension === 'comments' || input.dimension === 'googleplay' || input.dimension === 'ios'
+  const isCustom = (input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments' || input.dimension === 'googleplay' || input.dimension === 'ios') &&
     input.period === 'custom' &&
     input.from !== undefined &&
     input.to !== undefined

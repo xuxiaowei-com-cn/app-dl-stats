@@ -4,6 +4,8 @@ import type {
   CommentReply,
   CommentsResponse,
   CommentSnapshot,
+  AppStoreReview,
+  AppStoreSnapshot,
   GooglePlayReview,
   GooglePlaySnapshot,
   HuaweiComment,
@@ -16,6 +18,7 @@ import type { KVStore } from './kv'
 import { MAX_SNAPSHOT_BYTES } from './store'
 import { describeSyncError } from './sync'
 import { readGooglePlaySnapshot } from './googleplay'
+import { readAppStoreSnapshot } from './appstore'
 import { appendUpdateLog } from './update-log'
 
 export const HUAWEI_COMMENTS_BASE = 'https://connect-api.cloud.huawei.com'
@@ -613,6 +616,40 @@ export function toGooglePlayCommentListingStats(
   )
 }
 
+function appleReviewToComment(review: AppStoreReview): HuaweiComment {
+  const reply = review.developerReply
+  return {
+    id: review.id,
+    content: review.text,
+    rating: review.rating,
+    version: '',
+    phoneType: '',
+    dateline: review.submittedAt,
+    auditState: null,
+    replyCount: reply === null ? 0 : 1,
+    replies: reply === null
+      ? []
+      : [{ content: reply, replyTime: review.developerReplyAt }],
+    ...(review.title === '' ? {} : { title: review.title }),
+    ...(review.territory === '' ? {} : { countryCode: review.territory }),
+  }
+}
+
+export function toAppStoreCommentListingStats(
+  listing: ListingConfig,
+  snapshot: AppStoreSnapshot,
+): CommentListingStats {
+  return buildCommentListingStats(
+    listing,
+    snapshot.reviews
+      .map(appleReviewToComment)
+      .sort((left, right) => right.dateline - left.dateline),
+    snapshot.lastAttemptAt,
+    snapshot.lastSuccessAt,
+    snapshot.lastError,
+  )
+}
+
 export async function buildCommentsResponse(
   config: AppsConfig,
   appId: string,
@@ -626,10 +663,13 @@ export async function buildCommentsResponse(
       .filter((listing) =>
         listing.provider === 'huawei-android' ||
         listing.provider === 'huawei-harmony' ||
-        listing.provider === 'google-play',
+        listing.provider === 'google-play' ||
+        listing.provider === 'ios-app-store',
       )
       .map(async (listing) => listing.provider === 'google-play'
         ? toGooglePlayCommentListingStats(listing, await readGooglePlaySnapshot(kv, listing))
+        : listing.provider === 'ios-app-store'
+          ? toAppStoreCommentListingStats(listing, await readAppStoreSnapshot(kv, listing))
         : toCommentListingStats(listing, await readCommentSnapshot(kv, listing))),
   )
   return {

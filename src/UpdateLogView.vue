@@ -38,6 +38,7 @@ const dimensionLabels: Record<DataUpdateDimension, string> = {
   model: '机型 / 设备',
   comments: '评论',
   googleplay: 'Google Play',
+  appstore: 'iOS App Store',
   github: 'GitHub Releases',
   gitcode: 'GitCode',
 }
@@ -47,6 +48,7 @@ function providerDotClass(provider: ProviderId): string {
   if (provider === 'github-releases') return 'pill-dot-github'
   if (provider === 'gitcode-repository') return 'pill-dot-gitcode'
   if (provider === 'google-play') return 'pill-dot-google'
+  if (provider === 'ios-app-store') return 'pill-dot-ios'
   return 'pill-dot-android'
 }
 

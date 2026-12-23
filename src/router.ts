@@ -13,6 +13,13 @@ const routes: RouteRecordRaw[] = [
     component: DashboardView,
     meta: { dimension: 'googleplay' },
   },
+  {
+    path: '/ios',
+    alias: ['/ios-app-store', '/app-store'],
+    name: 'ios',
+    component: DashboardView,
+    meta: { dimension: 'ios' },
+  },
   { path: '/github', name: 'github', component: DashboardView, meta: { dimension: 'github' } },
   { path: '/gitcode', name: 'gitcode', component: DashboardView, meta: { dimension: 'gitcode' } },
   { path: '/updates', alias: '/update-log', name: 'updates', component: UpdateLogView },

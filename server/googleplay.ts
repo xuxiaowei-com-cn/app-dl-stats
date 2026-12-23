@@ -353,7 +353,7 @@ function decodeReportCsv(buffer: ArrayBuffer): string {
   return new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '')
 }
 
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, delimiter = ','): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let field = ''
@@ -375,7 +375,7 @@ export function parseCsv(text: string): string[][] {
     }
     if (char === '"') {
       quoted = true
-    } else if (char === ',') {
+    } else if (char === delimiter) {
       row.push(field)
       field = ''
     } else if (char === '\n') {

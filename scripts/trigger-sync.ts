@@ -15,7 +15,7 @@ function showHelp(): void {
     '  --listing <listingId>     只同步一个渠道（可省略）',
     '  --from <YYYY-MM-DD>       日期同步开始日（UTC，含）；必须与 --to 同时给',
     '  --to <YYYY-MM-DD>         日期同步结束日（UTC，含）',
-    '  --dimension <date|model|comments|googleplay|github|gitcode>  统计维度，默认 date',
+    '  --dimension <date|model|comments|googleplay|appstore|github|gitcode>  统计维度，默认 date',
     '  --window <周期>           机型维度：7d / 30d / 90d / 365d / all（默认 30d）',
     '  --no-wait                 接受 202 后立即返回，不等待后台完成（大范围回填时不要用）',
     '',
@@ -25,6 +25,7 @@ function showHelp(): void {
     'GitCode 仓库统计：--dimension gitcode，不需要 from/to/window。',
     '华为评论同步：--dimension comments，不需要 from/to/window。',
     'Google Play 数据同步：--dimension googleplay，不需要 from/to/window。',
+    'iOS App Store 数据同步：--dimension appstore [--from/--to]，不传日期时默认最近 7 天。',
   ].join('\n'))
 }
 
@@ -61,13 +62,15 @@ if (secret === '') {
   console.error('缺少环境变量 SYNC_HMAC_SECRET')
   process.exit(2)
 }
-const dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode' =
+const dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'appstore' | 'github' | 'gitcode' =
   values.dimension === 'model'
     ? 'model'
     : values.dimension === 'comments'
       ? 'comments'
       : values.dimension === 'googleplay'
         ? 'googleplay'
+      : values.dimension === 'appstore'
+        ? 'appstore'
     : values.dimension === 'github'
       ? 'github'
       : values.dimension === 'gitcode'
@@ -78,11 +81,12 @@ if (
   values.dimension !== 'date' &&
   values.dimension !== 'model' &&
   values.dimension !== 'comments' &&
-  values.dimension !== 'googleplay' &&
+    values.dimension !== 'googleplay' &&
+    values.dimension !== 'appstore' &&
   values.dimension !== 'github' &&
   values.dimension !== 'gitcode'
 ) {
-  console.error('--dimension 只支持 date、model、comments、googleplay、github 或 gitcode')
+  console.error('--dimension 只支持 date、model、comments、googleplay、appstore、github 或 gitcode')
   process.exit(2)
 }
 const noWait = values['no-wait'] === true
@@ -91,8 +95,8 @@ if (dimension === 'model' && (values.from !== undefined || values.to !== undefin
   console.error('机型维度使用固定窗口，不能和 --from/--to 同时使用')
   process.exit(2)
 }
-if (dimension === 'date' && values.window !== undefined) {
-  console.error('按日同步不使用 --window')
+if ((dimension === 'date' || dimension === 'appstore') && values.window !== undefined) {
+  console.error('按日同步和 iOS App Store 同步不使用 --window')
   process.exit(2)
 }
 if (dimension === 'github' && (values.from !== undefined || values.to !== undefined || values.window !== undefined)) {
@@ -172,7 +176,7 @@ async function postSync(payload: Record<string, string>): Promise<ApiReply> {
 async function waitForCompletion(args: {
   appId: string
   listingId?: string
-  dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode'
+  dimension: 'date' | 'model' | 'comments' | 'googleplay' | 'appstore' | 'github' | 'gitcode'
   startedAt: string
 }): Promise<void> {
   const intervalMs = 2000
@@ -190,6 +194,8 @@ async function waitForCompletion(args: {
             ? `/api/comments?app=${encodeURIComponent(args.appId)}`
             : args.dimension === 'googleplay'
               ? `/api/googleplay?app=${encodeURIComponent(args.appId)}`
+            : args.dimension === 'appstore'
+              ? `/api/appstore?app=${encodeURIComponent(args.appId)}`
           : `/api/stats?app=${encodeURIComponent(args.appId)}`
     let response: Response
     try { response = await fetch(`${base}${path}`) } catch { continue }
@@ -228,7 +234,7 @@ async function waitForCompletion(args: {
 }
 
 async function runOne(payload: Record<string, string>): Promise<void> {
-  console.log(`→ ${payload.listingId ?? payload.appId ?? '全部渠道'} ${payload.from ? `${payload.from} ~ ${payload.to}` : payload.window ?? (payload.dimension === 'github' ? '累计快照' : payload.dimension === 'gitcode' ? '仓库下载' : payload.dimension === 'comments' ? '评论快照' : payload.dimension === 'googleplay' ? 'Google Play 快照' : '增量')}`)
+  console.log(`→ ${payload.listingId ?? payload.appId ?? '全部渠道'} ${payload.from ? `${payload.from} ~ ${payload.to}` : payload.window ?? (payload.dimension === 'github' ? '累计快照' : payload.dimension === 'gitcode' ? '仓库下载' : payload.dimension === 'comments' ? '评论快照' : payload.dimension === 'googleplay' ? 'Google Play 快照' : payload.dimension === 'appstore' ? 'iOS App Store 快照' : '增量')}`)
   const reply = await postSync(payload)
   if (reply.accepted === true && !noWait) {
     if (reply.startedAt === undefined) throw new Error('同步入口响应缺少 startedAt，无法确认后台进度')
@@ -244,6 +250,39 @@ async function runOne(payload: Record<string, string>): Promise<void> {
 async function main(): Promise<void> {
   if (dimension === 'googleplay') {
     const payload: Record<string, string> = { dimension: 'googleplay' }
+    if (values.app !== undefined) payload.appId = values.app
+    if (values.listing !== undefined) payload.listingId = values.listing
+    await runOne(payload)
+    return
+  }
+  if (dimension === 'appstore') {
+    const hasFrom = values.from !== undefined
+    const hasTo = values.to !== undefined
+    if (hasFrom !== hasTo) {
+      console.error('--from 和 --to 必须同时提供')
+      process.exit(2)
+    }
+    if (hasFrom && hasTo) {
+      const from = normalizeYmd(values.from ?? '')
+      const to = normalizeYmd(values.to ?? '')
+      if (from === null || to === null || from > to) {
+        console.error('--from/--to 必须是有效日期，且开始日期不能晚于结束日期')
+        process.exit(2)
+      }
+      const ranges = noWait ? [{ from, to }] : splitInclusiveRanges(from, to, 180)
+      for (const range of ranges) {
+        const payload: Record<string, string> = {
+          dimension: 'appstore',
+          from: range.from,
+          to: range.to,
+        }
+        if (values.app !== undefined) payload.appId = values.app
+        if (values.listing !== undefined) payload.listingId = values.listing
+        await runOne(payload)
+      }
+      return
+    }
+    const payload: Record<string, string> = { dimension: 'appstore' }
     if (values.app !== undefined) payload.appId = values.app
     if (values.listing !== undefined) payload.listingId = values.listing
     await runOne(payload)

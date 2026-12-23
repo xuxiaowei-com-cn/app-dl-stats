@@ -25,6 +25,11 @@ import {
   googlePlayDeviceSnapshots,
   readGooglePlaySnapshot,
 } from './googleplay'
+import {
+  appStoreDeviceSnapshotForRange,
+  appStoreDeviceSnapshots,
+  readAppStoreSnapshot,
+} from './appstore'
 import { appendUpdateLog } from './update-log'
 
 export function deviceStatsKey(listingId: string): string {
@@ -347,6 +352,24 @@ export async function buildModelsResponse(
           snapshots: range === undefined
             ? googlePlayDeviceSnapshots(listing, snapshot)
             : [googlePlayDeviceSnapshotForRange(listing, snapshot, range.from, range.to)],
+          lastAttemptAt: snapshot.lastAttemptAt,
+          lastSuccessAt: snapshot.lastSuccessAt,
+          lastError: snapshot.lastError,
+        }
+      }
+      if (listing.provider === 'ios-app-store') {
+        const snapshot = await readAppStoreSnapshot(kv, listing)
+        const hasDeviceData = Object.keys(snapshot.deviceDays).length > 0
+        return {
+          ...publicListing,
+          supported: true,
+          supportsDeviceName: true,
+          deviceDateBasis: snapshot.analyticsProcessedThrough === null ? 'PT' : 'UTC',
+          snapshots: !hasDeviceData
+            ? []
+            : range === undefined
+              ? appStoreDeviceSnapshots(listing, snapshot)
+              : [appStoreDeviceSnapshotForRange(listing, snapshot, range.from, range.to)],
           lastAttemptAt: snapshot.lastAttemptAt,
           lastSuccessAt: snapshot.lastSuccessAt,
           lastError: snapshot.lastError,
