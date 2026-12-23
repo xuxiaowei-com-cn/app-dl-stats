@@ -10,7 +10,6 @@ import type {
 } from '../shared/types'
 
 const route = useRoute()
-document.title = '数据更新日志 · 下载簿'
 const data = ref<DataUpdateLogResponse | null>(null)
 const loading = ref(true)
 const errorMessage = ref('')
@@ -29,6 +28,10 @@ const appId = computed(() => {
   return typeof value === 'string' ? value : ''
 })
 const dashboardLink = computed(() => (appId.value === '' ? '/' : { path: '/', query: { app: appId.value } }))
+const pageTitle = computed(() => data.value === null
+  ? '数据更新日志 · 下载簿'
+  : `${data.value.app.name} · 数据更新日志 · 下载簿`)
+watch(pageTitle, (title) => { document.title = title }, { immediate: true })
 
 const dimensionLabels: Record<DataUpdateDimension, string> = {
   date: '按日数据',
@@ -159,9 +162,44 @@ watch(() => appId.value, () => { void loadLog() }, { immediate: true })
     </header>
 
     <main>
-      <section class="updates-intro">
-        <p class="eyebrow">DATA UPDATE LOG <span class="eyebrow-dash">/</span> 数据更新日志</p>
-        <h1>数据更新日志</h1>
+      <section class="intro updates-intro">
+        <div>
+          <p class="eyebrow">APP DOWNLOAD INDEX <span class="eyebrow-dash">/</span> 数据更新日志</p>
+          <h1 v-if="data">
+            <a
+              v-if="data.app.website"
+              class="title-link"
+              :href="data.app.website"
+              :aria-label="`访问${data.app.name}官网`"
+              title="访问官网"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ data.app.name }}
+              <span v-if="data.app.englishName" class="h1-en">{{ data.app.englishName }}</span>
+            </a>
+            <template v-else>
+              {{ data.app.name }}
+              <span v-if="data.app.englishName" class="h1-en">{{ data.app.englishName }}</span>
+            </template>
+          </h1>
+          <h1 v-else>数据更新日志</h1>
+          <p v-if="data" class="intro-sub">
+            {{ data.app.description ?? '应用商店官方下载报表' }}
+            <span class="dot-sep">·</span>
+            仅展示官方公开数据
+            <template v-if="data.app.website">
+              <span class="dot-sep">·</span>
+              <a class="official-link" :href="data.app.website" target="_blank" rel="noopener noreferrer">官网 ↗</a>
+            </template>
+          </p>
+          <p v-if="data?.app.statisticsNote" class="intro-note">{{ data.app.statisticsNote }}</p>
+        </div>
+      </section>
+
+      <section class="updates-section-head">
+        <p class="eyebrow">DATA UPDATE LOG <span class="eyebrow-dash">/</span> 更新记录</p>
+        <h2>数据更新日志</h2>
         <p class="updates-sub">记录每次数据同步的时间、渠道、范围、结果与摘要。时间均为北京时间。</p>
       </section>
 
@@ -268,9 +306,10 @@ watch(() => appId.value, () => { void loadLog() }, { immediate: true })
 <style scoped>
 .updates-shell main { padding-bottom: 8px; }
 .updates-back { margin-bottom: 0; }
-.updates-intro { padding: 34px 0 25px; }
-.updates-intro h1 { margin: 0; font-family: var(--serif); font-size: clamp(2.6rem, 4.5vw, 4rem); font-weight: 500; letter-spacing: -0.04em; line-height: 1; }
-.updates-sub { margin: 16px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.7; }
+.updates-intro { padding-bottom: 16px; }
+.updates-section-head { padding: 4px 0 22px; }
+.updates-section-head h2 { margin: 0 0 10px; font-family: var(--serif); font-size: 30px; font-weight: 500; letter-spacing: -0.025em; line-height: 1.1; }
+.updates-sub { margin: 0; color: var(--ink-soft); font-size: 13px; line-height: 1.7; }
 .updates-state { padding: 30px; }
 .updates-state h2 { margin: 0 0 10px; font-family: var(--serif); font-size: 30px; font-weight: 500; letter-spacing: -0.025em; }
 .updates-state p:not(.eyebrow) { margin: 0 0 16px; color: var(--ink-soft); font-size: 13px; line-height: 1.7; }
@@ -309,6 +348,5 @@ watch(() => appId.value, () => { void loadLog() }, { immediate: true })
   .updates-item { grid-template-columns: 37px minmax(0, 1fr); gap: 8px; }
   .updates-toolbar { align-items: flex-start; }
   .updates-source-select { max-width: 150px; }
-  .updates-intro h1 { font-size: 2.5rem; }
 }
 </style>
