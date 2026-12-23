@@ -5,6 +5,7 @@ import { buildSyncHeaders } from '../server/auth'
 import { findListing } from '../server/config'
 import {
   buildGooglePlayResponse,
+  googlePlayDeviceSnapshotForRange,
   parseCsv,
   parseGooglePlayServiceAccount,
   readGooglePlaySnapshot,
@@ -13,6 +14,7 @@ import {
   type GooglePlayServiceAccount,
 } from '../server/googleplay'
 import { MemoryKV } from '../server/kv'
+import { readUpdateLog } from '../server/update-log'
 
 const listing = findListing('forum-dock-google-play')!
 const NOW = new Date('2026-12-22T11:20:00.000Z')
@@ -266,6 +268,17 @@ describe('Google Play 报表', () => {
     expect(snapshot.reviews.find((review) => review.id === 'review-2')?.text).toBe('第一行\n第二行')
     expect(snapshot.ratings.at(-1)?.totalAverage).toBe(4.9)
     expect(snapshot.lastError).toBeNull()
+    expect((await readUpdateLog(kv, listing.id))[0]).toMatchObject({
+      dimension: 'googleplay',
+      ok: true,
+      scope: '月度报表',
+    })
+    const ranged = googlePlayDeviceSnapshotForRange(listing, snapshot, '2026-11-30', '2026-12-01')
+    expect(ranged).toMatchObject({
+      from: '2026-11-30',
+      to: '2026-12-01',
+      totals: { newDownloads: 2, updateDownloads: 7, totalDownloads: 9 },
+    })
 
     const response = await buildGooglePlayResponse(
       { apps: [{ id: 'forum-dock', name: '论坛坞', listings: [listing] }] },

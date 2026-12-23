@@ -89,7 +89,6 @@ const pageTitle = computed(() =>
     : `下载簿 · ${currentApp.value.name} · 应用下载统计`,
 )
 watch(pageTitle, (title) => { document.title = title }, { immediate: true })
-const modelPeriod = computed<PeriodKey>(() => preset.value === 'custom' ? '30d' : preset.value)
 function isListingInDimension(listing: Pick<PublicListing, 'provider'>, dim: Dimension): boolean {
   if (dim === 'googleplay') return listing.provider === 'google-play'
   if (dim === 'github') return listing.provider === 'github-releases'
@@ -112,7 +111,7 @@ const hasHuaweiSelected = computed(() => activeListings.value.some((listing) =>
 ))
 const rangeTimezone = computed(() => {
   if (dimension.value === 'googleplay') return 'PT'
-  if (dimension.value === 'date' && hasGooglePlaySelected.value) {
+  if ((dimension.value === 'date' || dimension.value === 'model') && hasGooglePlaySelected.value) {
     return hasHuaweiSelected.value ? 'UTC / PT' : 'PT'
   }
   return 'UTC'
@@ -426,7 +425,7 @@ function dimensionHref(next: Dimension): string {
   let to: string | undefined
   if (next === 'date' || next === 'model' || next === 'comments' || next === 'googleplay') {
     if (preset.value === 'custom') {
-      if ((next === 'date' || next === 'comments' || next === 'googleplay') && stats.value !== null) {
+      if (stats.value !== null) {
         period = 'custom'
         from = stats.value.range.from
         to = stats.value.range.to
@@ -496,7 +495,7 @@ async function initialize(): Promise<void> {
     gitcodeLoading.value = false
     gitcodeLastSuccessAt.value = null
 
-    const customRange = nextDimension === 'date' || nextDimension === 'comments' || nextDimension === 'googleplay'
+    const customRange = nextDimension === 'date' || nextDimension === 'model' || nextDimension === 'comments' || nextDimension === 'googleplay'
       ? routeCustomRange(app, routeState.from, routeState.to)
       : null
     const supportsPeriod = nextDimension === 'date' || nextDimension === 'model' ||
@@ -539,11 +538,6 @@ async function selectPreset(next: PeriodKey): Promise<void> {
   preset.value = next
   await loadStats({ appId: selectedAppId.value, from: range.from, to: range.to, preset: next })
   await writeUrl('push')
-}
-
-async function handleModelPeriod(next: PeriodKey): Promise<void> {
-  if (next === preset.value) return
-  await selectPreset(next)
 }
 
 async function applyCustomRange(): Promise<void> {
@@ -748,7 +742,13 @@ onMounted(() => { void initialize() })
           </p>
           <p v-if="currentApp?.statisticsNote" class="intro-note">{{ currentApp.statisticsNote }}</p>
         </div>
-        <a class="how-to" href="#notes">数字怎么读 <span aria-hidden="true">↘</span></a>
+        <div class="intro-links">
+          <RouterLink
+            class="how-to"
+            :to="selectedAppId === '' ? '/updates' : { path: '/updates', query: { app: selectedAppId } }"
+          >数据更新日志 <span aria-hidden="true">↗</span></RouterLink>
+          <a class="how-to" href="#notes">数字怎么读 <span aria-hidden="true">↘</span></a>
+        </div>
       </section>
 
       <section v-if="fatal || initialError" class="panel error-panel" role="alert">
@@ -795,7 +795,7 @@ onMounted(() => { void initialize() })
                 >{{ item.label }}</a>
               </div>
             </div>
-            <div v-if="dimension === 'date' || dimension === 'comments' || dimension === 'googleplay'" class="field field-range">
+            <div v-if="dimension === 'date' || dimension === 'model' || dimension === 'comments' || dimension === 'googleplay'" class="field field-range">
               <span class="field-label">日期范围 <em>{{ rangeTimezone }}</em></span>
               <div class="preset-group" role="group" aria-label="快捷日期范围">
                 <button
@@ -810,7 +810,6 @@ onMounted(() => { void initialize() })
                 >{{ item.label }}</button>
               </div>
             </div>
-            <span v-else-if="dimension === 'model'" class="dimension-hint">机型统计按已同步区间查看，周期在下方选择</span>
             <span v-else-if="dimension === 'github'" class="dimension-hint">GitHub 产物展示最新累计快照，不使用日期范围</span>
             <span v-else class="dimension-hint">按官方日统计查看，不使用日期范围</span>
             <button
@@ -845,7 +844,7 @@ onMounted(() => { void initialize() })
                 <button v-if="selectedListingIds.length < sourceOptions.length" type="button" class="text-button" @click="selectAllListings">全选</button>
               </div>
             </div>
-            <form v-if="dimension === 'date' || dimension === 'comments' || dimension === 'googleplay'" class="custom-range" @submit.prevent="applyCustomRange">
+            <form v-if="dimension === 'date' || dimension === 'model' || dimension === 'comments' || dimension === 'googleplay'" class="custom-range" @submit.prevent="applyCustomRange">
               <span class="field-label">自选</span>
               <label class="date-input">
                 <span class="sr-only">开始日期（{{ rangeTimezone }}）</span>
@@ -858,14 +857,13 @@ onMounted(() => { void initialize() })
               </label>
               <button class="apply-button" type="submit" :disabled="!customRangeIsValid">应用</button>
             </form>
-            <span v-else-if="dimension === 'model'" class="dimension-hint">机型维度不对应自定义日期，请选择机型快照周期</span>
             <span v-else-if="dimension === 'github'" class="dimension-hint">GitHub 累计数不按日期过滤</span>
             <span v-else class="dimension-hint">GitCode 使用官方返回的统计日期</span>
           </div>
-          <p v-if="rangeError && (dimension === 'date' || dimension === 'comments' || dimension === 'googleplay')" class="field-error" role="alert">{{ rangeError }}</p>
+          <p v-if="rangeError && (dimension === 'date' || dimension === 'model' || dimension === 'comments' || dimension === 'googleplay')" class="field-error" role="alert">{{ rangeError }}</p>
         </section>
 
-        <div v-if="loadError && (dimension === 'date' || dimension === 'comments' || dimension === 'googleplay')" class="alert-banner" role="alert">
+        <div v-if="loadError && (dimension === 'date' || dimension === 'model' || dimension === 'comments' || dimension === 'googleplay')" class="alert-banner" role="alert">
           <strong>这次筛选没有加载成功</strong>
           <span>{{ loadError }}。页面仍显示上一次成功读取的数据。</span>
           <button type="button" class="alert-link" @click="refreshStats">重试</button>
@@ -1077,9 +1075,8 @@ onMounted(() => { void initialize() })
           ref="modelView"
           :app-id="selectedAppId"
           :selected-listing-ids="selectedListingIds"
-          :period="modelPeriod"
+          :range="stats.range"
           @loading="modelsLoading = $event"
-          @period="handleModelPeriod"
           @sync-times="modelSyncTimes = $event"
         />
         <CommentsView
@@ -1126,7 +1123,12 @@ onMounted(() => { void initialize() })
     <footer class="page-footer">
       <span>下载簿 · APP DOWNLOAD LEDGER</span>
       <span class="footer-meta">
-        <span>仅展示官方公开数据 · 不采集访问者信息</span>
+        <span>仅展示官方公开数据 · 访问统计：Microsoft Clarity / 百度统计</span>
+        <span class="footer-sep" aria-hidden="true">·</span>
+        <RouterLink
+          class="footer-link"
+          :to="selectedAppId === '' ? '/updates' : { path: '/updates', query: { app: selectedAppId } }"
+        >数据更新日志</RouterLink>
         <span class="footer-sep" aria-hidden="true">·</span>
         <a
           class="footer-link"

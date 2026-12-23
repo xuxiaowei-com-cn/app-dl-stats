@@ -127,6 +127,7 @@ main { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
 .repo-link:focus-visible { border-radius: 3px; outline-offset: 5px; }
 .how-to { margin-bottom: 10px; padding-bottom: 4px; border-bottom: 1px solid var(--ink); text-decoration: none; font-size: 12px; white-space: nowrap; }
 .how-to span { display: inline-block; margin-left: 4px; transform: translateY(1px); }
+.intro-links { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 
 .panel {
   margin-bottom: 20px;

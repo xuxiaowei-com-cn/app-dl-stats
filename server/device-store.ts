@@ -20,7 +20,12 @@ import {
   fetchHuaweiDeviceReportRange,
 } from './huawei-models'
 import { HARMONY_REPORT_MIN_DATE, normalizeHuaweiAppId } from './huawei'
-import { googlePlayDeviceSnapshots, readGooglePlaySnapshot } from './googleplay'
+import {
+  googlePlayDeviceSnapshotForRange,
+  googlePlayDeviceSnapshots,
+  readGooglePlaySnapshot,
+} from './googleplay'
+import { appendUpdateLog } from './update-log'
 
 export function deviceStatsKey(listingId: string): string {
   return `dlstats_v1_${safeId(listingId)}_devices`
@@ -174,6 +179,20 @@ export interface DeviceWindowInput {
   to: string
 }
 
+const CUSTOM_WINDOW_PREFIX = 'custom-'
+const MAX_CUSTOM_DEVICE_WINDOWS = 4
+
+function limitCustomDeviceWindows(windows: DeviceStatsRecord['windows']): DeviceStatsRecord['windows'] {
+  const custom = Object.values(windows)
+    .filter((window) => window.key.startsWith(CUSTOM_WINDOW_PREFIX))
+    .sort((left, right) => right.fetchedAt.localeCompare(left.fetchedAt))
+  if (custom.length <= MAX_CUSTOM_DEVICE_WINDOWS) return windows
+  const keep = new Set(custom.slice(0, MAX_CUSTOM_DEVICE_WINDOWS).map((window) => window.key))
+  return Object.fromEntries(
+    Object.entries(windows).filter(([key]) => !key.startsWith(CUSTOM_WINDOW_PREFIX) || keep.has(key)),
+  )
+}
+
 /**
  * 用于看板的 5 个机型快照窗口，终点都是“当前每日数据的最新日期”。
  * 这些窗口是固定快照，不是随浏览器当前时间滚动的实时区间。
@@ -259,24 +278,44 @@ export async function syncDeviceWindow(params: SyncDeviceWindowParams): Promise<
     }
     const next: DeviceStatsRecord = {
       ...record,
-      windows: { ...record.windows, [params.key]: snapshot },
+      windows: limitCustomDeviceWindows({ ...record.windows, [params.key]: snapshot }),
       lastAttemptAt: nowIso,
       lastSuccessAt: nowIso,
       lastError: null,
     }
     await writeDeviceStats(kv, listing, next)
+    await appendUpdateLog(kv, listing, {
+      dimension: 'model',
+      at: nowIso,
+      ok: true,
+      scope: params.key.startsWith(CUSTOM_WINDOW_PREFIX) ? null : snapshot.label,
+      from,
+      to,
+      summary: `${rows.length} 个机型 / 设备 · 总下载 ${sumDeviceRows(rows).totalDownloads}`,
+    })
     return snapshot
   } catch (error) {
+    const errorRecord = describeSyncError(error)
     const failed: DeviceStatsRecord = {
       ...record,
       lastAttemptAt: nowIso,
-      lastError: { at: nowIso, ...describeSyncError(error) },
+      lastError: { at: nowIso, ...errorRecord },
     }
     try {
       await writeDeviceStats(kv, listing, failed)
     } catch {
       // 不覆盖原始错误。
     }
+    await appendUpdateLog(kv, listing, {
+      dimension: 'model',
+      at: nowIso,
+      ok: false,
+      scope: params.key.startsWith(CUSTOM_WINDOW_PREFIX) ? null : params.label.trim(),
+      from,
+      to,
+      summary: '同步失败',
+      error: errorRecord,
+    })
     throw error
   }
 }
@@ -286,6 +325,7 @@ export async function buildModelsResponse(
   appId: string,
   kv: KVStore,
   now: Date,
+  range?: { from: string; to: string },
 ): Promise<ModelsResponse> {
   const app = findApp(appId, config)
   if (app === undefined) throw new AppError('app_not_found', '没有找到该 APP', 404)
@@ -304,7 +344,9 @@ export async function buildModelsResponse(
           ...publicListing,
           supported: true,
           supportsDeviceName: true,
-          snapshots: googlePlayDeviceSnapshots(listing, snapshot),
+          snapshots: range === undefined
+            ? googlePlayDeviceSnapshots(listing, snapshot)
+            : [googlePlayDeviceSnapshotForRange(listing, snapshot, range.from, range.to)],
           lastAttemptAt: snapshot.lastAttemptAt,
           lastSuccessAt: snapshot.lastSuccessAt,
           lastError: snapshot.lastError,
@@ -322,11 +364,16 @@ export async function buildModelsResponse(
         }
       }
       const record = await readDeviceStats(kv, listing)
+      const snapshots = sortedSnapshots(record).filter((snapshot) => snapshot.from >= listing.statsFrom)
       return {
         ...publicListing,
         supported: true,
         supportsDeviceName: true,
-        snapshots: sortedSnapshots(record).filter((snapshot) => snapshot.from >= listing.statsFrom),
+        snapshots: range === undefined
+          ? snapshots
+          : snapshots
+              .filter((snapshot) => snapshot.from === range.from && snapshot.to === range.to)
+              .slice(0, 1),
         lastAttemptAt: record.lastAttemptAt,
         lastSuccessAt: record.lastSuccessAt,
         lastError: record.lastError,

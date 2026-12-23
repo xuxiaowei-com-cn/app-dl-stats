@@ -9,11 +9,13 @@
 - ECharts 折线图：下载 / 安装、新下载 / 安装、更新，缺失日期断线；
 - 页面顶部和渠道卡片显示**最后成功同步日期**（北京时间），另有失败状态；
 - 鼠标悬停顶部渠道筛选按钮时，显示当前视图中该渠道的最后成功同步时间（北京时间）；
-- 机型 / 设备：华为鸿蒙和 Google Play，近 7 / 30 / 90 / 365 天、全部已同步；
+- 机型 / 设备：华为鸿蒙和 Google Play，使用与其它视图相同的快捷周期和自选日期范围；
 - 应用商店评论：华为安卓、华为鸿蒙、Google Play 的评分分布、评论内容、开发者回复与日期筛选；
 - Google Play 安装、设备、评分和评论：Google Play Console 月度报表、评分和评论；
 - GitHub Releases 产物下载：按仓库、Release、产物展示累计下载次数，可按平台筛选；
 - GitCode 仓库下载：按日展示官方仓库下载使用量、累计量与历史趋势；
+- 数据更新日志：每次同步（含失败和重试）的结果、范围、摘要与错误，单独页面查看；
+- 访问统计：Microsoft Clarity 与百度统计，仅生产域名加载；
 - 受 HMAC 保护的同步入口、历史回填和定时任务调用脚本；
 - 公开的只读统计 API，密钥不会下发到浏览器。
 
@@ -31,11 +33,12 @@
 | Google Play | `/google-play` |
 | GitHub 产物 | `/github` |
 | GitCode | `/gitcode` |
+| 数据更新日志 | `/updates`（别名 `/update-log`） |
 
 - `app=<应用 ID>`，例如 `forum-dock`。
 - `period=7d|30d|90d|365d|all`，用于按日趋势、机型 / 设备、评论和 Google Play。
 - `channels=<渠道 ID>,<渠道 ID>`，例如 `forum-dock-huawei-android,forum-dock-huawei-harmony,forum-dock-google-play`；全不选可用空值 `channels=` 表示。
-- 自定义日期区间使用 `from` / `to`，与 `period` 互斥；按日趋势、评论和 Google Play 支持自定义区间。
+- 自定义日期区间使用 `from` / `to`，与 `period` 互斥；按日趋势、机型 / 设备、评论和 Google Play 支持自定义区间。
 
 默认状态不写进 URL：默认应用、近 30 天、当前视图全选渠道都不带参数。例如：
 
@@ -47,6 +50,7 @@ https://app.xuxiaowei.com.cn/models?period=90d&channels=forum-dock-huawei-harmon
 Google Play：https://app.xuxiaowei.com.cn/google-play
 GitHub 产物：https://app.xuxiaowei.com.cn/github
 GitCode：https://app.xuxiaowei.com.cn/gitcode
+数据更新日志：https://app.xuxiaowei.com.cn/updates
 ```
 
 页面刷新、复制链接和浏览器前进后退都会恢复对应状态；`/daily` 是 `/` 的别名，`/googleplay` 是 `/google-play` 的别名，未知路径回到默认按日趋势。GitHub / GitCode 视图不带 `period`。
@@ -63,6 +67,8 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 ![GitHub Releases 产物下载](docs/github.png)
 
 ![GitCode 仓库下载](docs/gitcode.png)
+
+![数据更新日志](docs/updates.png)
 
 ## 数据口径
 
@@ -85,12 +91,13 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 
 华为鸿蒙 5+ 的下载安装报表支持 `groupBy=deviceName`。该接口返回的是**查询区间内的机型汇总**，不是“每天 × 每机型”，所以无法从按日数据推算。
 
-Google Play 的 `stats/installs/..._device.csv` 是“每天 × 设备代号”的月报数据，可以按同样的 7 / 30 / 90 / 365 天和全部窗口汇总。Google Play 的窗口按它自己的最新报告日结束（当前为 12-18），华为窗口按华为最新数据日结束（当前为 12-21）；页面同时选中多个来源时分别显示各自的日期范围。
+Google Play 的 `stats/installs/..._device.csv` 是“每天 × 设备代号”的月报数据，可以按请求的日期区间汇总。页面顶部使用与其它视图相同的日期范围：快捷 `7 / 30 / 90 / 365 / all` 与自选 `from/to`，不再在机型页内单独选择窗口。
 
 本项目的处理方式：
 
-- 单独保存机型快照，周期为：近 7 天、近 30 天、近 90 天、近 365 天、全部已同步；
-- 每个快照的终点是当前每日数据的最新日期，并显示快照时间；
+- 标准窗口快照仍为近 7 天、近 30 天、近 90 天、近 365 天、全部已同步，按每日数据的最新日期滚动生成；
+- 收到自选 `from/to` 时，华为鸿蒙优先复用完全匹配的已有快照；没有匹配快照时，`/api/models` 会按需向华为请求该区间并缓存，最多保留最近 4 个自选窗口；
+- Google Play 按同一 `from/to` 从每日设备数据现算，不再使用独立的最新报告日锚点；跨来源共用同一日期边界，但各自仍保留 UTC / PT 口径；
 - 超过 180 天的区间按 180 天拆分后，只对下载计数求和；曝光、转化率等比率不相加；
 - 空机型名归入“（未命名机型）”，保留官方机型名里的未转义引号；
 - 官方会返回下载为 0 的机型行。KV 中保留原始行，页面只展示有下载的机型；
@@ -187,7 +194,7 @@ GitCode 官方口径是**仓库级下载使用量**：包含 Clone、Pull、zip 
 
 Google Play 详情页展示当前日期范围（PT）内的安装事件、更新事件、卸载事件、最新活跃设备数、官方平均评分、设备分布、评论和评论样本均分。设备按最新报告日的 `Active Device Installs` 排序；`Device` 是 Google Play 返回的设备代号，可能为 `unknown`，不是完整的市场机型名。
 
-首页按日趋势复用 Google Play 快照：`Install events` 作为“新下载 / 安装”序列，`Update events` 作为“更新下载 / 更新”序列，合计为两者之和；日期保留为 Google Play 的 PT 原始日。首页会显示 `UTC / PT` 日期提示，并注明与华为“下载成功次数”口径不同；缺失日期保持空白，不按 0 处理。机型 / 设备页按 Google Play 自己的最新报告日生成 7 / 30 / 90 / 365 天和全部窗口；评论页把 Google Play 评论的提交时间转换为 UTC 后与华为评论合并。
+首页按日趋势复用 Google Play 快照：`Install events` 作为“新下载 / 安装”序列，`Update events` 作为“更新下载 / 更新”序列，合计为两者之和；日期保留为 Google Play 的 PT 原始日。首页会显示 `UTC / PT` 日期提示，并注明与华为“下载成功次数”口径不同；缺失日期保持空白，不按 0 处理。机型 / 设备页按顶部选择的同一日期范围汇总 Google Play 设备数据；评论页把 Google Play 评论的提交时间转换为 UTC 后与华为评论合并。
 
 口径和边界：
 
@@ -209,6 +216,23 @@ Google Play 的网络重试与告警：
 - 连续失败达到 2 次时，`/google-play` 显示红色“Google Play 连续同步失败”告警，其他视图的同步警告会附带“连续失败 N 次”，函数日志会输出 `[alert]` 记录；
 - 当前告警出口是页面和服务端日志；如果要发到钉钉、飞书或短信，需要额外接入监控通知。
 
+## 数据更新日志
+
+每次实际执行同步时，成功或失败都会写入一条数据更新日志，保存在 ESA KV 的 `dlstats_v1_<listingId>_updates` 中，每个渠道保留最近 200 条：
+
+- 记录同步时间（页面按北京时间显示）、渠道、维度（按日数据、机型 / 设备、评论、Google Play、GitHub、GitCode）、日期范围或窗口、结果、摘要和公开错误；
+- 定时任务、手动触发和失败后的重试都是一次独立同步，因此会分别留下记录；不记录任何凭证或密钥；
+- 日志只从功能上线后开始积累，之前只有各快照的 `lastSuccessAt` / `lastError`，不会伪造历史日志；
+- 独立页面是 `/updates`（别名 `/update-log`），支持按成功 / 失败和渠道筛选；入口在首页顶部“数据更新日志”和页脚；
+- 接口：`GET /api/update-log?app=forum-dock&limit=100`，`limit` 为 1–200。
+
+## 访问统计
+
+- `index.html` 在生产域名 `app.xuxiaowei.com.cn` 加载 Microsoft Clarity（ID `zxk7ggkofu`）和百度统计（ID `9fa94bdf2b257a7e612d90e8de833ba2`）；本机开发和其他域名不加载，避免污染统计；
+- 首屏由脚本自动统计；SPA 路由切换时通过 `router.afterEach` 给百度统计发送 `_trackPageview`，同时给 Clarity 设置 `page_path` 标签；
+- Clarity 包含会话回放、点击和滚动等行为采集，百度统计记录访问来源等站点统计；页面页脚已从“不采集访问者信息”改为明确标注访问统计来源；
+- 当前没有额外的 Cookie 同意弹窗。若未来增加 CSP，需要把 Clarity 和百度统计的脚本、上报域名加入白名单。
+
 ## 结构
 
 ```text
@@ -217,6 +241,7 @@ ESA Pages（dist/）
         ├─ GET  /api/meta
         ├─ GET  /api/stats
         ├─ GET  /api/models
+        ├─ GET  /api/update-log
         ├─ GET  /api/comments
         ├─ GET  /api/googleplay
         ├─ GET  /api/github
@@ -243,6 +268,7 @@ ESA Pages（dist/）
 | `dlstats_v1_<listingId>_googleplay` | Google Play 安装、设备、评分、评论和同步状态 |
 | `dlstats_v1_<listingId>_github` | GitHub Release / 产物累计下载、每日累计快照和同步状态 |
 | `dlstats_v1_<listingId>_gitcode` | GitCode 每日新增、累计下载和同步状态 |
+| `dlstats_v1_<listingId>_updates` | 数据更新日志（按渠道最多 200 条） |
 
 所有日期数据都放在一个渠道快照中（不是每年一个 KV key）。当前真实数据约 18 万字节，远低于 ESA 单个 value 的 1.8 MB 上限；代码在 `1,650,000` 字节时会明确失败，不截断历史。这样每次看板查询只需要每渠道一次 KV 读取。
 
@@ -363,6 +389,7 @@ Google Play 使用服务账号的 JSON 密钥，通过 Google OAuth 的 JWT bear
 - 需要先有按日数据；服务器按照每日快照的最新/最早日期计算窗口；
 - 只接受华为鸿蒙渠道；
 - 一次只同步一个窗口，避免覆盖同一渠道的其他窗口。
+- 页面自选日期通过 `GET /api/models?from=...&to=...` 读取；没有精确匹配的快照时只有华为鸿蒙会按需拉取并缓存（最多 4 个自选窗口），Google Play 直接从每日设备数据计算。
 
 GitHub 产物累计快照请求体：
 
@@ -524,7 +551,8 @@ pnpm build
 | --- | --- | --- |
 | GET | `/api/meta` | 应用、渠道（不含 appId、凭证引用、私钥、storeUrl 以外无敏感信息） |
 | GET | `/api/stats?app=forum-dock&from=YYYY-MM-DD&to=YYYY-MM-DD` | 按日明细和渠道合计（华为 + Google Play 映射）；无 `from/to` 时默认最近 30 天，以有数据的最新日期为终点 |
-| GET | `/api/models?app=forum-dock` | 机型 / 设备快照；支持华为鸿蒙和 Google Play，不支持机型维度的渠道为 `supported:false` |
+| GET | `/api/models?app=forum-dock&from=YYYY-MM-DD&to=YYYY-MM-DD` | 机型 / 设备快照；支持华为鸿蒙和 Google Play，不支持机型维度的渠道为 `supported:false`；自选华为区间会按需补快照并缓存 |
+| GET | `/api/update-log?app=forum-dock&limit=100` | 数据更新日志；`limit` 取 1–200，按时间倒序 |
 | GET | `/api/comments?app=forum-dock` | 华为安卓、华为鸿蒙与 Google Play 评论、评分和同步状态；不含凭据引用 |
 | GET | `/api/googleplay?app=forum-dock` | Google Play 安装、设备、评分、评论和同步状态；不含服务账号信息 |
 | GET | `/api/github?app=forum-dock` | GitHub Release、产物累计下载和累计快照记录 |

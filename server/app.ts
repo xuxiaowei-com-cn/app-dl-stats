@@ -26,6 +26,7 @@ import {
 } from './store'
 import {
   buildModelsResponse,
+  readDeviceStats,
   standardDeviceWindows,
   syncDeviceWindow,
   type DeviceWindowInput,
@@ -48,6 +49,7 @@ import {
   syncGooglePlayListing,
   type GooglePlayServiceAccount,
 } from './googleplay'
+import { buildUpdateLogResponse, UPDATE_LOG_LIMIT } from './update-log'
 
 function isHuaweiListing(listing: AppConfig['listings'][number]): boolean {
   return listing.provider === 'huawei-android' || listing.provider === 'huawei-harmony'
@@ -196,13 +198,98 @@ async function handleModels(
   if (appId === null || appId === undefined) {
     throw new AppError('app_not_found', '没有可用的 APP 配置', 404)
   }
+  const rawFrom = url.searchParams.get('from')
+  const rawTo = url.searchParams.get('to')
+  if ((rawFrom === null) !== (rawTo === null)) {
+    throw new AppError('invalid_range', 'from 和 to 必须同时提供，或同时省略', 400)
+  }
+  let range: { from: string; to: string } | undefined
+  if (rawFrom !== null && rawTo !== null) {
+    const from = normalizeYmd(rawFrom)
+    const to = normalizeYmd(rawTo)
+    if (from === null || to === null) {
+      throw new AppError('invalid_date', 'from/to 不是有效日期，应为 YYYY-MM-DD', 400)
+    }
+    if (from > to) throw new AppError('invalid_range', '开始日期不能晚于结束日期', 400)
+    range = { from, to }
+  }
+  const appForRange = findApp(appId, config)
+  if (appForRange === undefined) throw new AppError('app_not_found', '没有找到该 APP', 404)
+  const now = deps.now?.() ?? new Date()
+  if (range !== undefined) {
+    const rawChannels = url.searchParams.get('channels')
+    const selectedIds = rawChannels === null
+      ? null
+      : new Set(rawChannels.split(',').map((id) => id.trim()).filter(Boolean))
+    await ensureHuaweiModelRangeSnapshots(appForRange, range, deps, now, selectedIds)
+  }
   const response = await buildModelsResponse(
     config,
     appId,
     getKv(deps),
-    deps.now?.() ?? new Date(),
+    now,
+    range,
   )
   return jsonResponse(response)
+}
+
+async function ensureHuaweiModelRangeSnapshots(
+  app: AppConfig,
+  range: { from: string; to: string },
+  deps: EdgeDependencies,
+  now: Date,
+  selectedIds: Set<string> | null,
+): Promise<void> {
+  const kv = getKv(deps)
+  for (const listing of app.listings) {
+    if (listing.provider !== 'huawei-harmony') continue
+    if (selectedIds !== null && !selectedIds.has(listing.id)) continue
+    if (range.from < listing.statsFrom) continue
+    const record = await readDeviceStats(kv, listing)
+    const exists = Object.values(record.windows).some(
+      (window) => window.from === range.from && window.to === range.to,
+    )
+    if (exists) continue
+    const key = `custom-${range.from.replaceAll('-', '')}-${range.to.replaceAll('-', '')}`
+    try {
+      await syncDeviceWindow({
+        listing,
+        kv,
+        key,
+        label: `${range.from} ~ ${range.to}`,
+        from: range.from,
+        to: range.to,
+        now,
+        fetchImpl: deps.fetchImpl,
+        resolveCredential: (item) => resolveHuaweiCredentialForListing(deps.env, item),
+      })
+    } catch (error) {
+      // 读取接口保持可用：其他来源照常展示，这次尝试已写入华为快照的 lastError 和更新日志。
+      console.warn(
+        `按需同步 ${listing.id} ${range.from}~${range.to} 失败：`,
+        error instanceof Error ? error.message : '未知错误',
+      )
+    }
+  }
+}
+
+async function handleUpdateLog(
+  url: URL,
+  deps: EdgeDependencies,
+  config: AppsConfig,
+): Promise<Response> {
+  const appId = url.searchParams.get('app') ?? config.apps[0]?.id
+  if (appId === null || appId === undefined) {
+    throw new AppError('app_not_found', '没有可用的 APP 配置', 404)
+  }
+  const rawLimit = url.searchParams.get('limit')
+  const limit = rawLimit === null ? 100 : Number(rawLimit)
+  if (!Number.isInteger(limit) || limit < 1 || limit > UPDATE_LOG_LIMIT) {
+    throw new AppError('invalid_limit', `limit 必须是 1 到 ${UPDATE_LOG_LIMIT} 的整数`, 400)
+  }
+  return jsonResponse(
+    await buildUpdateLogResponse(config, appId, getKv(deps), deps.now?.() ?? new Date(), limit),
+  )
 }
 
 async function handleGithub(
@@ -715,6 +802,9 @@ export async function handleRequest(
     }
     if (request.method === 'GET' && url.pathname === '/api/models') {
       return await handleModels(url, deps, config)
+    }
+    if (request.method === 'GET' && url.pathname === '/api/update-log') {
+      return await handleUpdateLog(url, deps, config)
     }
     if (request.method === 'GET' && url.pathname === '/api/github') {
       return await handleGithub(url, deps, config)

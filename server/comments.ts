@@ -16,6 +16,7 @@ import type { KVStore } from './kv'
 import { MAX_SNAPSHOT_BYTES } from './store'
 import { describeSyncError } from './sync'
 import { readGooglePlaySnapshot } from './googleplay'
+import { appendUpdateLog } from './update-log'
 
 export const HUAWEI_COMMENTS_BASE = 'https://connect-api.cloud.huawei.com'
 export const HUAWEI_COMMENT_COUNTRIES = 'CN'
@@ -490,6 +491,14 @@ export async function syncCommentsListing(params: SyncCommentsParams): Promise<C
       lastError: null,
     }
     await writeCommentSnapshot(kv, listing, next)
+    await appendUpdateLog(kv, listing, {
+      dimension: 'comments',
+      at: nowIso,
+      ok: true,
+      from: listing.statsFrom,
+      to: nowIso.slice(0, 10),
+      summary: `${comments.size} 条评论 · ${pages} 页`,
+    })
     return {
       listingId: listing.id,
       provider,
@@ -498,16 +507,26 @@ export async function syncCommentsListing(params: SyncCommentsParams): Promise<C
       lastSuccessAt: nowIso,
     }
   } catch (error) {
+    const errorRecord = describeSyncError(error)
     const failed: CommentSnapshot = {
       ...previous,
       lastAttemptAt: nowIso,
-      lastError: { at: nowIso, ...describeSyncError(error) },
+      lastError: { at: nowIso, ...errorRecord },
     }
     try {
       await writeCommentSnapshot(kv, listing, failed)
     } catch {
       // 不遮蔽原始异常。
     }
+    await appendUpdateLog(kv, listing, {
+      dimension: 'comments',
+      at: nowIso,
+      ok: false,
+      from: listing.statsFrom,
+      to: nowIso.slice(0, 10),
+      summary: '同步失败',
+      error: errorRecord,
+    })
     throw error
   }
 }

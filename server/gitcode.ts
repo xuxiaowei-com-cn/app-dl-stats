@@ -13,6 +13,7 @@ import { fetchWithTimeout } from './http'
 import type { KVStore } from './kv'
 import { MAX_SNAPSHOT_BYTES } from './store'
 import { describeSyncError } from './sync'
+import { appendUpdateLog } from './update-log'
 
 export const GITCODE_API_BASE = 'https://api.gitcode.com/api/v5'
 export const GITCODE_MAX_RANGE_DAYS = 365
@@ -297,6 +298,14 @@ export async function syncGitcodeListing(params: SyncGitcodeParams): Promise<Git
       lastError: null,
     }
     await writeGitcodeSnapshot(kv, listing, next)
+    await appendUpdateLog(kv, listing, {
+      dimension: 'gitcode',
+      at: nowIso,
+      ok: true,
+      from: listing.statsFrom,
+      to,
+      summary: `${Object.keys(retainedDays).length} 天有数据 · 下载合计 ${totalDownloads}`,
+    })
     return {
       listingId: listing.id,
       repository,
@@ -307,16 +316,27 @@ export async function syncGitcodeListing(params: SyncGitcodeParams): Promise<Git
       lastSuccessAt: nowIso,
     }
   } catch (error) {
+    const errorRecord = describeSyncError(error)
     const failed: GitcodeSnapshot = {
       ...previous,
       lastAttemptAt: nowIso,
-      lastError: { at: nowIso, ...describeSyncError(error) },
+      lastError: { at: nowIso, ...errorRecord },
     }
     try {
       await writeGitcodeSnapshot(kv, listing, failed)
     } catch {
       // 不遮蔽原始异常。
     }
+    const logTo = nowIso.slice(0, 10)
+    await appendUpdateLog(kv, listing, {
+      dimension: 'gitcode',
+      at: nowIso,
+      ok: false,
+      from: listing.statsFrom,
+      to: logTo >= listing.statsFrom ? logTo : null,
+      summary: '同步失败',
+      error: errorRecord,
+    })
     throw error
   }
 }

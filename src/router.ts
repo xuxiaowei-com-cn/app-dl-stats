@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import DashboardView from './DashboardView.vue'
+import UpdateLogView from './UpdateLogView.vue'
 
 const routes: RouteRecordRaw[] = [
   { path: '/', alias: '/daily', name: 'date', component: DashboardView, meta: { dimension: 'date' } },
@@ -14,6 +15,7 @@ const routes: RouteRecordRaw[] = [
   },
   { path: '/github', name: 'github', component: DashboardView, meta: { dimension: 'github' } },
   { path: '/gitcode', name: 'gitcode', component: DashboardView, meta: { dimension: 'gitcode' } },
+  { path: '/updates', alias: '/update-log', name: 'updates', component: UpdateLogView },
   {
     path: '/:pathMatch(.*)*',
     redirect: (to) => ({ path: '/', query: to.query }),

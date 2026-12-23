@@ -14,6 +14,7 @@ import { fetchWithTimeout } from './http'
 import type { KVStore } from './kv'
 import { MAX_SNAPSHOT_BYTES } from './store'
 import { describeSyncError } from './sync'
+import { appendUpdateLog } from './update-log'
 
 export const GITHUB_API_BASE = 'https://api.github.com'
 
@@ -326,6 +327,13 @@ export async function syncGithubListing(params: SyncGithubParams): Promise<Githu
       lastError: null,
     }
     await writeGithubSnapshot(kv, listing, next)
+    await appendUpdateLog(kv, listing, {
+      dimension: 'github',
+      at: observedAt,
+      ok: true,
+      scope: '累计快照',
+      summary: `总下载 ${fetched.totalDownloads} · 产物 ${assetCount} · Release ${fetched.releases.length}`,
+    })
     return {
       listingId: listing.id,
       repository,
@@ -335,16 +343,25 @@ export async function syncGithubListing(params: SyncGithubParams): Promise<Githu
       lastSuccessAt: observedAt,
     }
   } catch (error) {
+    const errorRecord = describeSyncError(error)
     const failed: GithubSnapshot = {
       ...previous,
       lastAttemptAt: observedAt,
-      lastError: { at: observedAt, ...describeSyncError(error) },
+      lastError: { at: observedAt, ...errorRecord },
     }
     try {
       await writeGithubSnapshot(kv, listing, failed)
     } catch {
       // 不遮蔽原始异常。
     }
+    await appendUpdateLog(kv, listing, {
+      dimension: 'github',
+      at: observedAt,
+      ok: false,
+      scope: '累计快照',
+      summary: '同步失败',
+      error: errorRecord,
+    })
     throw error
   }
 }

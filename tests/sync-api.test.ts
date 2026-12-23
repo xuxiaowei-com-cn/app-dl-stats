@@ -195,6 +195,47 @@ describe('看板 API', () => {
     expect(modelList?.snapshots[0]?.totals.totalDownloads).toBe(4)
   })
 
+  it('models API 支持与其他页面相同的 from/to 日期范围', async () => {
+    const kv = new MemoryKV()
+    await writeDeviceStats(kv, harmony, {
+      schemaVersion: 1, listingId: harmony.id, lastAttemptAt: NOW.toISOString(),
+      lastSuccessAt: NOW.toISOString(), lastError: null,
+      windows: {
+        '30d': {
+          key: '30d', label: '近 30 天', from: '2026-11-22', to: '2026-12-21',
+          fetchedAt: NOW.toISOString(),
+          rows: [{ deviceName: 'Mate 60', newDownloads: 1, updateDownloads: 3, totalDownloads: 4 }],
+        },
+        '90d': {
+          key: '90d', label: '近 90 天', from: '2026-11-01', to: '2026-12-21',
+          fetchedAt: NOW.toISOString(),
+          rows: [{ deviceName: 'Mate 60', newDownloads: 2, updateDownloads: 3, totalDownloads: 5 }],
+        },
+      },
+    })
+    const response = await handleRequest(
+      new Request('https://example.test/api/models?app=forum-dock&from=2026-11-22&to=2026-12-21'),
+      { env: {}, kv },
+    )
+    expect(response.status).toBe(200)
+    const body = await response.json() as {
+      listings: Array<{
+        id: string
+        snapshots: Array<{ from: string; to: string; totals: { totalDownloads: number } }>
+      }>
+    }
+    const modelList = body.listings.find((item) => item.id === harmony.id)
+    expect(modelList?.snapshots).toHaveLength(1)
+    expect(modelList?.snapshots[0]).toMatchObject({
+      from: '2026-11-22', to: '2026-12-21', totals: { totalDownloads: 4 },
+    })
+    const bad = await handleRequest(
+      new Request('https://example.test/api/models?app=forum-dock&from=2026-11-22'),
+      { env: {}, kv },
+    )
+    expect(bad.status).toBe(400)
+  })
+
   it('内部同步入口接受 HMAC 签名，并以 202 接受后台任务', async () => {
     const kv = new MemoryKV()
     const bodyText = JSON.stringify({

@@ -2,27 +2,17 @@
 import { computed, ref, watch } from 'vue'
 import type { ApiErrorBody, DeviceModelRow, ModelsResponse, ProviderId, PublicDeviceSnapshot } from '../../shared/types'
 import { inclusiveDays } from '../../shared/dates'
-import { isPeriodKey, type PeriodKey } from '../lib/url-state'
 
 const props = defineProps<{
   appId: string
   selectedListingIds: string[]
-  period: PeriodKey
+  range: { from: string; to: string }
 }>()
 
 const emit = defineEmits<{
   loading: [value: boolean]
-  period: [value: PeriodKey]
   syncTimes: [value: Record<string, string | null>]
 }>()
-
-interface WindowOption {
-  key: string
-  label: string
-  from: string
-  to: string
-  days: number
-}
 
 interface ActiveSnapshot {
   label: string
@@ -43,8 +33,6 @@ interface ModelNameTooltip {
   top: number
   maxWidth: number
 }
-
-const WINDOW_ORDER = ['7d', '30d', '90d', '365d', 'all']
 
 const data = ref<ModelsResponse | null>(null)
 const loading = ref(false)
@@ -76,46 +64,18 @@ const unsupportedSelected = computed(() => {
   return (data.value?.listings ?? []).filter((listing) => !listing.supported && selected.has(listing.id))
 })
 
-const windows = computed<WindowOption[]>(() => {
-  const listings = supportedSelected.value
-  if (listings.length === 0) return []
-  const keySets = listings.map((listing) => new Set(listing.snapshots.map((snapshot) => snapshot.key)))
-  return (listings[0]?.snapshots ?? [])
-    .filter((snapshot) => keySets.every((keys) => keys.has(snapshot.key)))
-    .map((snapshot) => ({
-      key: snapshot.key,
-      label: snapshot.label,
-      from: snapshot.from,
-      to: snapshot.to,
-      days: inclusiveDays(snapshot.from, snapshot.to),
-    }))
-    .sort((left, right) => {
-      const leftOrder = WINDOW_ORDER.indexOf(left.key)
-      const rightOrder = WINDOW_ORDER.indexOf(right.key)
-      return (leftOrder === -1 ? 99 : leftOrder) - (rightOrder === -1 ? 99 : rightOrder)
-    })
-})
-
-const selectedWindowKey = computed<PeriodKey | ''>(() => {
-  if (windows.value.some((item) => item.key === props.period)) return props.period
-  const fallback = windows.value.find((item) => item.key === '30d')?.key ?? windows.value[0]?.key ?? ''
-  return isPeriodKey(fallback) ? fallback : ''
-})
-watch(selectedWindowKey, (key) => {
-  if (key !== '' && key !== props.period) emit('period', key)
-}, { immediate: true })
-
 const activeSnapshots = computed<ActiveSnapshot[]>(() => {
   return supportedSelected.value.flatMap((listing) => {
-    const snapshot = listing.snapshots.find((item) => item.key === selectedWindowKey.value)
+    const snapshot = listing.snapshots[0]
     return snapshot === undefined
       ? []
       : [{ label: listing.label, provider: listing.provider, snapshot }]
   })
 })
 
-const activeWindow = computed(() => windows.value.find((item) => item.key === selectedWindowKey.value) ?? null)
-const firstSnapshot = computed(() => activeSnapshots.value[0]?.snapshot ?? null)
+const missingSnapshotListings = computed(() =>
+  supportedSelected.value.filter((listing) => listing.snapshots.length === 0),
+)
 const rows = computed<ModelRowView[]>(() => {
   const byDevice = new Map<string, ModelRowView>()
   for (const item of activeSnapshots.value) {
@@ -179,7 +139,7 @@ const recentIssueText = computed(() => recentIssues.value
     return `${listing.label}：${listing.lastError?.message ?? '同步失败'}${failures > 1 ? `（连续失败 ${failures} 次）` : ''}`
   })
   .join('；'))
-const activeDays = computed(() => activeWindow.value?.days ?? 0)
+const activeDays = computed(() => inclusiveDays(props.range.from, props.range.to))
 const windowNote = computed(() => {
   const ranges = new Set(activeSnapshots.value.map((item) => `${item.snapshot.from}|${item.snapshot.to}`))
   return ranges.size > 1 ? '各来源按自身报告日汇总' : `${activeDays.value} 个自然日汇总`
@@ -224,7 +184,13 @@ async function loadModels(): Promise<void> {
   emit('loading', true)
   errorMessage.value = ''
   try {
-    const response = await fetch(`/api/models?app=${encodeURIComponent(props.appId)}`, {
+    const query = new URLSearchParams({
+      app: props.appId,
+      from: props.range.from,
+      to: props.range.to,
+      channels: props.selectedListingIds.join(','),
+    })
+    const response = await fetch(`/api/models?${query.toString()}`, {
       headers: { Accept: 'application/json' },
     })
     let body: unknown = null
@@ -249,14 +215,10 @@ async function loadModels(): Promise<void> {
   }
 }
 
-watch(() => props.appId, () => {
+watch(() => `${props.appId}|${props.range.from}|${props.range.to}|${props.selectedListingIds.join(',')}`, () => {
   emit('syncTimes', {})
   void loadModels()
 }, { immediate: true })
-
-function selectWindow(key: string): void {
-  if (isPeriodKey(key)) emit('period', key)
-}
 
 defineExpose({ refresh: loadModels })
 </script>
@@ -282,20 +244,6 @@ defineExpose({ refresh: loadModels })
           <p class="eyebrow">MODEL / DEVICE DISTRIBUTION / 多维统计</p>
           <h2>机型 / 设备分布</h2>
         </div>
-        <div v-if="windows.length > 0" class="model-window-picker" role="group" aria-label="机型 / 设备统计周期">
-          <span class="field-label">统计周期</span>
-          <div class="model-window-buttons">
-            <button
-              v-for="window in windows"
-              :key="window.key"
-              type="button"
-              class="preset-button"
-              :class="{ active: selectedWindowKey === window.key }"
-              :aria-pressed="selectedWindowKey === window.key"
-              @click="selectWindow(window.key)"
-            >{{ window.label }}</button>
-          </div>
-        </div>
       </header>
 
       <div v-if="unsupportedSelected.length > 0 && supportedSelected.length > 0" class="alert-banner warning model-alert" role="status">
@@ -306,6 +254,10 @@ defineExpose({ refresh: loadModels })
         <strong>机型 / 设备数据最近一次同步未成功</strong>
         <span>{{ recentIssueText }}。这里显示最近一次成功保存的快照。</span>
       </div>
+      <div v-if="missingSnapshotListings.length > 0 && activeSnapshots.length > 0" class="alert-banner warning model-alert" role="status">
+        <strong>{{ missingSnapshotListings.map((item) => item.label).join('、') }}在该日期范围暂无快照</strong>
+        <span>这里只汇总有对应日期范围快照的来源。</span>
+      </div>
 
       <section v-if="supportedSelected.length === 0" class="panel model-empty">
         <p class="eyebrow">MODEL DIMENSION</p>
@@ -314,17 +266,16 @@ defineExpose({ refresh: loadModels })
         <p class="model-constraint">华为安卓 / HarmonyOS 3.1/4.0 及以下的下载报表不支持 groupBy=deviceName；Google Play 返回的是设备代号。</p>
       </section>
 
-      <section v-else-if="windows.length === 0 || firstSnapshot === null" class="panel model-empty">
+      <section v-else-if="activeSnapshots.length === 0" class="panel model-empty">
         <p class="eyebrow">NO MODEL SNAPSHOT</p>
-        <h2>还没有机型 / 设备快照</h2>
-        <p>华为鸿蒙机型数据是“查询区间内的汇总”，需要拉取官方 groupBy=deviceName 报表；Google Play 数据来自已经同步的安装设备月报。</p>
-        <code>pnpm local:seed -- --models
-pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay</code>
+        <h2>这个日期范围还没有机型 / 设备快照</h2>
+        <p>华为鸿蒙的机型数据是“查询区间内的官方汇总”，该日期范围还没有同步过机型快照；Google Play 的设备数据来自每日月报。</p>
+        <code>pnpm sync:trigger -- --listing forum-dock-huawei-harmony --dimension model --window 30d</code>
       </section>
 
       <template v-else>
         <div class="model-meta">
-          <span><i class="model-source-dot" />{{ activeSnapshots.map((item) => item.label).join(' + ') }} · {{ activeWindow?.label }}</span>
+          <span><i class="model-source-dot" />{{ activeSnapshots.map((item) => item.label).join(' + ') }}</span>
           <span v-for="item in activeSnapshots" :key="`range:${item.provider}`">
             <template v-if="activeSnapshots.length > 1">{{ item.label }}：</template>
             {{ formatDateDot(item.snapshot.from) }} — {{ formatDateDot(item.snapshot.to) }}
@@ -433,7 +384,7 @@ pnpm sync:trigger -- --listing forum-dock-google-play --dimension googleplay</co
             <p><strong>华为安卓没有机型维度。</strong> 华为安卓 / HarmonyOS 3.1/4.0 及以下的下载安装报表只支持 date 分组；Google Play 作为独立来源展示设备分布。</p>
             <p><strong>名称口径不同。</strong> 华为返回正式机型名，空名称归入“（未命名机型）”；Google Play 返回设备代号（如 houji、pudding、unknown），不等同于市场商品名。两种来源不会合并同名行。</p>
             <p><strong>不是用户数。</strong> 华为是下载成功次数，Google Play 是 Install events / Update events；新增、更新分别展示，合计 = 新下载/安装 + 更新。</p>
-            <p><strong>周期结束日不同。</strong> 华为窗口以华为最新数据日为准，Google Play 以 Google 最新报告日为准；各来源的日期范围会分别标出。</p>
+            <p><strong>同一日期范围。</strong> 华为鸿蒙与 Google Play 共用页面顶部的日期范围；华为自选区间没有快照时会按需向官方拉取，Google Play 从每日设备数据汇总。Google Play 月报存在延迟，区间内的末尾日期可能尚未返回。</p>
           </div>
         </div>
       </template>

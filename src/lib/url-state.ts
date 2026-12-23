@@ -86,7 +86,7 @@ export function readRouteState(input: string | URL): RouteState {
 export function buildRouteUrl(input: RouteHref): string {
   const query = new URLSearchParams()
   if (input.appId !== undefined && input.appId !== '') query.set('app', input.appId)
-  if ((input.dimension === 'date' || input.dimension === 'comments' || input.dimension === 'googleplay') &&
+  if ((input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments' || input.dimension === 'googleplay') &&
     input.period === 'custom' && input.from && input.to) {
     query.set('from', input.from)
     query.set('to', input.to)
@@ -112,7 +112,7 @@ function sameChannels(left: readonly string[], right: readonly string[]): boolea
 export function buildCanonicalRouteUrl(input: CanonicalRouteHref): string {
   const hasPeriod = input.dimension === 'date' || input.dimension === 'model' ||
     input.dimension === 'comments' || input.dimension === 'googleplay'
-  const isCustom = (input.dimension === 'date' || input.dimension === 'comments' || input.dimension === 'googleplay') &&
+  const isCustom = (input.dimension === 'date' || input.dimension === 'model' || input.dimension === 'comments' || input.dimension === 'googleplay') &&
     input.period === 'custom' &&
     input.from !== undefined &&
     input.to !== undefined

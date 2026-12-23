@@ -142,4 +142,19 @@ describe('页面 URL 状态', () => {
       from: '2026-11-22', to: '2026-12-21', channels: [],
     })).toBe('/google-play?app=forum-dock&from=2026-11-22&to=2026-12-21&channels=')
   })
+
+  it('机型 / 设备路由支持自定义日期', () => {
+    expect(buildRouteUrl({
+      dimension: 'model', appId: 'forum-dock', period: 'custom',
+      from: '2026-12-10', to: '2026-12-12', channels: [],
+    })).toBe('/models?app=forum-dock&from=2026-12-10&to=2026-12-12&channels=')
+    expect(buildCanonicalRouteUrl({
+      dimension: 'model', appId: 'forum-dock', defaultAppId: 'forum-dock',
+      period: 'custom', from: '2026-12-10', to: '2026-12-12',
+      channels: ['forum-dock-huawei-android'], defaultChannels: ['forum-dock-huawei-android'],
+    })).toBe('/models?from=2026-12-10&to=2026-12-12')
+    expect(readRouteState('https://example.test/models?from=2026-12-10&to=2026-12-12')).toMatchObject({
+      dimension: 'model', from: '2026-12-10', to: '2026-12-12',
+    })
+  })
 })

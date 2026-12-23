@@ -20,6 +20,7 @@ import { fetchWithTimeout } from './http'
 import type { KVStore } from './kv'
 import { MAX_SNAPSHOT_BYTES } from './store'
 import { describeSyncError } from './sync'
+import { appendUpdateLog } from './update-log'
 
 export const GOOGLE_PLAY_STORAGE_BASE = 'https://storage.googleapis.com'
 export const GOOGLE_PLAY_SCOPE = 'https://www.googleapis.com/auth/devstorage.read_only'
@@ -730,6 +731,15 @@ export async function syncGooglePlayListing(
       lastError: null,
     }
     await writeGooglePlaySnapshot(kv, listing, next)
+    await appendUpdateLog(kv, listing, {
+      dimension: 'googleplay',
+      at: observedAt,
+      ok: true,
+      scope: '月度报表',
+      from: next.days[0]?.date ?? null,
+      to: next.days.at(-1)?.date ?? null,
+      summary: `${months.length} 个月 · ${next.days.length} 天 · 设备 ${new Set(next.deviceDays.map((item) => item.device)).size} · 评论 ${next.reviews.length}${retry.used > 0 ? ` · 网络重试 ${retry.used} 次` : ''}`,
+    })
     return {
       listingId: listing.id,
       packageName,
@@ -756,6 +766,14 @@ export async function syncGooglePlayListing(
     if (consecutiveFailures >= 2) {
       console.error(`[alert] Google Play ${listing.id} 连续 ${consecutiveFailures} 次同步失败（${record.code}）`)
     }
+    await appendUpdateLog(kv, listing, {
+      dimension: 'googleplay',
+      at: observedAt,
+      ok: false,
+      scope: '月度报表',
+      summary: '同步失败',
+      error: record,
+    })
     throw error
   }
 }
@@ -841,39 +859,57 @@ export function googlePlayDeviceSnapshots(
       : (addDays(latest, -(definition.days - 1)) < earliest
           ? earliest
           : addDays(latest, -(definition.days - 1)))
-    const rowsByDevice = new Map<string, DeviceModelRow>()
-    for (const deviceDay of snapshot.deviceDays) {
-      if (deviceDay.date < from || deviceDay.date > latest) continue
-      const row = rowsByDevice.get(deviceDay.device) ?? {
-        deviceName: deviceDay.device,
-        newDownloads: 0,
-        updateDownloads: 0,
-        totalDownloads: 0,
-      }
-      row.newDownloads += deviceDay.installs
-      row.updateDownloads += deviceDay.updates
-      row.totalDownloads += deviceDay.installs + deviceDay.updates
-      rowsByDevice.set(deviceDay.device, row)
-    }
-    const rows = [...rowsByDevice.values()].sort(
-      (left, right) =>
-        right.totalDownloads - left.totalDownloads ||
-        left.deviceName.localeCompare(right.deviceName),
-    )
-    return {
-      key: definition.key,
-      label: definition.label,
+    return googlePlayDeviceSnapshotForRange(
+      listing,
+      snapshot,
       from,
-      to: latest,
-      rows,
-      fetchedAt: snapshot.lastSuccessAt ?? '',
-      totals: {
-        newDownloads: rows.reduce((sum, row) => sum + row.newDownloads, 0),
-        updateDownloads: rows.reduce((sum, row) => sum + row.updateDownloads, 0),
-        totalDownloads: rows.reduce((sum, row) => sum + row.totalDownloads, 0),
-      },
-    }
+      latest,
+      definition.key,
+      definition.label,
+    )
   })
+}
+
+export function googlePlayDeviceSnapshotForRange(
+  listing: ListingConfig,
+  snapshot: GooglePlaySnapshot,
+  from: string,
+  to: string,
+  key = 'selected',
+  label = '所选日期范围',
+): PublicDeviceSnapshot {
+  const rowsByDevice = new Map<string, DeviceModelRow>()
+  for (const deviceDay of snapshot.deviceDays) {
+    if (deviceDay.date < listing.statsFrom || deviceDay.date < from || deviceDay.date > to) continue
+    const row = rowsByDevice.get(deviceDay.device) ?? {
+      deviceName: deviceDay.device,
+      newDownloads: 0,
+      updateDownloads: 0,
+      totalDownloads: 0,
+    }
+    row.newDownloads += deviceDay.installs
+    row.updateDownloads += deviceDay.updates
+    row.totalDownloads += deviceDay.installs + deviceDay.updates
+    rowsByDevice.set(deviceDay.device, row)
+  }
+  const rows = [...rowsByDevice.values()].sort(
+    (left, right) =>
+      right.totalDownloads - left.totalDownloads ||
+      left.deviceName.localeCompare(right.deviceName),
+  )
+  return {
+    key,
+    label,
+    from,
+    to,
+    rows,
+    fetchedAt: snapshot.lastSuccessAt ?? '',
+    totals: {
+      newDownloads: rows.reduce((sum, row) => sum + row.newDownloads, 0),
+      updateDownloads: rows.reduce((sum, row) => sum + row.updateDownloads, 0),
+      totalDownloads: rows.reduce((sum, row) => sum + row.totalDownloads, 0),
+    },
+  }
 }
 
 export async function buildGooglePlayResponse(

@@ -16,6 +16,7 @@ import type { HuaweiServiceAccount } from './jwt'
 import type { KVStore } from './kv'
 import { mergeDailyRows, readSnapshot, writeSnapshot } from './store'
 import { inclusiveDays } from '../shared/dates'
+import { appendUpdateLog } from './update-log'
 
 export interface SyncListingParams {
   listing: ListingConfig
@@ -169,7 +170,7 @@ export async function syncListing(params: SyncListingParams): Promise<SyncResult
       updatedAt: nowIso,
     }
     await writeSnapshot(params.kv, listing, next)
-    return {
+    const result: SyncResult = {
       listingId: listing.id,
       from: window.from,
       to: window.to,
@@ -178,6 +179,15 @@ export async function syncListing(params: SyncListingParams): Promise<SyncResult
       totals: totalsOfRows(rows),
       lastSuccessAt: nowIso,
     }
+    await appendUpdateLog(params.kv, listing, {
+      dimension: 'date',
+      at: nowIso,
+      ok: true,
+      from: window.from,
+      to: window.to,
+      summary: `本次返回 ${result.rows} 天 · 新下载 ${result.totals.newDownloads} · 更新 ${result.totals.updateDownloads}`,
+    })
+    return result
   } catch (error) {
     const record = describeSyncError(error)
     const failed: ListingSnapshot = {
@@ -191,6 +201,15 @@ export async function syncListing(params: SyncListingParams): Promise<SyncResult
     } catch {
       // 保留原始异常；同步状态写入失败不应遮蔽真正的根因。
     }
+    await appendUpdateLog(params.kv, listing, {
+      dimension: 'date',
+      at: nowIso,
+      ok: false,
+      from: window.from,
+      to: window.to,
+      summary: '同步失败',
+      error: record,
+    })
     throw error
   }
 }

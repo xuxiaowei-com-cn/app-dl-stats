@@ -54,6 +54,30 @@ export interface SyncErrorRecord {
   consecutiveFailures?: number
 }
 
+export type DataUpdateDimension = 'date' | 'model' | 'comments' | 'googleplay' | 'github' | 'gitcode'
+
+export interface DataUpdateLogEntry {
+  id: string
+  at: string
+  listingId: string
+  label: string
+  provider: ProviderId
+  dimension: DataUpdateDimension
+  scope: string | null
+  from: string | null
+  to: string | null
+  ok: boolean
+  summary: string
+  error: { code: string; message: string } | null
+}
+
+export interface DataUpdateLogResponse {
+  schemaVersion: 1
+  generatedAt: string
+  app: PublicApp
+  entries: DataUpdateLogEntry[]
+}
+
 /**
  * 一个渠道在 KV 中保存的一份完整快照。
  *
