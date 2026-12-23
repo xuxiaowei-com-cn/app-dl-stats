@@ -4,6 +4,7 @@ import type {
   AppConfig,
   AppsConfig,
   MetaResponse,
+  PublicDeviceSnapshot,
   StatsResponse,
 } from '../shared/types'
 import { buildSyncHeaders, verifySyncRequest } from './auth'
@@ -29,6 +30,7 @@ import {
   readDeviceStats,
   standardDeviceWindows,
   syncDeviceWindow,
+  toPublicDeviceSnapshot,
   type DeviceWindowInput,
 } from './device-store'
 import { defaultIncrementalWindow } from './huawei'
@@ -216,12 +218,19 @@ async function handleModels(
   const appForRange = findApp(appId, config)
   if (appForRange === undefined) throw new AppError('app_not_found', '没有找到该 APP', 404)
   const now = deps.now?.() ?? new Date()
+  let createdSnapshots: Map<string, PublicDeviceSnapshot> | undefined
   if (range !== undefined) {
     const rawChannels = url.searchParams.get('channels')
     const selectedIds = rawChannels === null
       ? null
       : new Set(rawChannels.split(',').map((id) => id.trim()).filter(Boolean))
-    await ensureHuaweiModelRangeSnapshots(appForRange, range, deps, now, selectedIds)
+    createdSnapshots = await ensureHuaweiModelRangeSnapshots(
+      appForRange,
+      range,
+      deps,
+      now,
+      selectedIds,
+    )
   }
   const response = await buildModelsResponse(
     config,
@@ -230,6 +239,16 @@ async function handleModels(
     now,
     range,
   )
+  if (createdSnapshots !== undefined) {
+    for (const listing of response.listings) {
+      const snapshot = createdSnapshots.get(listing.id)
+      if (snapshot === undefined) continue
+      listing.snapshots = [snapshot]
+      listing.lastAttemptAt = snapshot.fetchedAt
+      listing.lastSuccessAt = snapshot.fetchedAt
+      listing.lastError = null
+    }
+  }
   return jsonResponse(response)
 }
 
@@ -239,8 +258,9 @@ async function ensureHuaweiModelRangeSnapshots(
   deps: EdgeDependencies,
   now: Date,
   selectedIds: Set<string> | null,
-): Promise<void> {
+): Promise<Map<string, PublicDeviceSnapshot>> {
   const kv = getKv(deps)
+  const created = new Map<string, PublicDeviceSnapshot>()
   for (const listing of app.listings) {
     if (listing.provider !== 'huawei-harmony') continue
     if (selectedIds !== null && !selectedIds.has(listing.id)) continue
@@ -252,7 +272,7 @@ async function ensureHuaweiModelRangeSnapshots(
     if (exists) continue
     const key = `custom-${range.from.replaceAll('-', '')}-${range.to.replaceAll('-', '')}`
     try {
-      await syncDeviceWindow({
+      const snapshot = await syncDeviceWindow({
         listing,
         kv,
         key,
@@ -263,6 +283,7 @@ async function ensureHuaweiModelRangeSnapshots(
         fetchImpl: deps.fetchImpl,
         resolveCredential: (item) => resolveHuaweiCredentialForListing(deps.env, item),
       })
+      created.set(listing.id, toPublicDeviceSnapshot(snapshot))
     } catch (error) {
       // 读取接口保持可用：其他来源照常展示，这次尝试已写入华为快照的 lastError 和更新日志。
       console.warn(
@@ -271,6 +292,7 @@ async function ensureHuaweiModelRangeSnapshots(
       )
     }
   }
+  return created
 }
 
 async function handleUpdateLog(
