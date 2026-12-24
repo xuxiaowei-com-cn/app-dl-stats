@@ -24,6 +24,7 @@ import { parseCsv } from './googleplay'
 export const APP_STORE_CONNECT_API_BASE = 'https://api.appstoreconnect.apple.com'
 export const APP_STORE_ANALYTICS_REPORT_NAME = 'App Downloads Standard'
 export const APP_STORE_ANALYTICS_GRANULARITY = 'DAILY'
+export const APP_STORE_RETRY_DELAYS_MS = [1000, 3000] as const
 
 const APP_STORE_TIMEOUT_MS = 30_000
 const SALES_REPORT_BATCH_SIZE = 4
@@ -165,11 +166,45 @@ export async function signAppStoreJwt(
   }
 }
 
+interface AppStoreNetworkRetryState {
+  delaysMs: readonly number[]
+  used: number
+}
+
 interface AppStoreRequestContext {
   token: string
   fetchImpl: typeof fetch
   baseUrl: string
   timeoutMs: number
+  retry: AppStoreNetworkRetryState
+}
+
+function wait(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function retryNote(retry: AppStoreNetworkRetryState): string {
+  return retry.used === 0 ? '' : `；本次同步已自动重试 ${retry.used} 次`
+}
+
+async function fetchAppStoreWithRetry(
+  context: AppStoreRequestContext,
+  input: URL,
+  init: Omit<RequestInit, 'signal'>,
+  label: string,
+): Promise<Response> {
+  for (;;) {
+    try {
+      return await fetchWithTimeout(context.fetchImpl, input, init, context.timeoutMs)
+    } catch (error) {
+      const delay = context.retry.delaysMs[context.retry.used]
+      if (delay === undefined) throw error
+      context.retry.used += 1
+      console.warn(`iOS App Store ${label} 网络请求失败，${delay}ms 后自动重试（${context.retry.used}/${context.retry.delaysMs.length}）`)
+      await wait(delay)
+    }
+  }
 }
 
 function appStoreParts(listing: ListingConfig): {
@@ -211,8 +246,8 @@ async function fetchAppleJson(
   const url = new URL(pathOrUrl, `${context.baseUrl}/`)
   let response: Response
   try {
-    response = await fetchWithTimeout(
-      context.fetchImpl,
+    response = await fetchAppStoreWithRetry(
+      context,
       url,
       {
         headers: {
@@ -220,10 +255,10 @@ async function fetchAppleJson(
           Authorization: `Bearer ${context.token}`,
         },
       },
-      context.timeoutMs,
+      label,
     )
   } catch {
-    throw new AppStoreReportError('app_store_network_error', `${label}失败（网络错误或超时）`)
+    throw new AppStoreReportError('app_store_network_error', `${label}失败（网络错误或超时${retryNote(context.retry)}）`)
   }
   let body: unknown = null
   try {
@@ -425,8 +460,8 @@ async function fetchAppStoreSalesDay(
   const url = salesReportUrl(context, listing, date)
   let response: Response
   try {
-    response = await fetchWithTimeout(
-      context.fetchImpl,
+    response = await fetchAppStoreWithRetry(
+      context,
       url,
       {
         headers: {
@@ -434,10 +469,10 @@ async function fetchAppStoreSalesDay(
           Authorization: `Bearer ${context.token}`,
         },
       },
-      context.timeoutMs,
+      '读取 Sales and Trends 日报',
     )
   } catch {
-    throw new AppStoreReportError('app_store_network_error', '读取 Sales and Trends 日报失败（网络错误或超时）')
+    throw new AppStoreReportError('app_store_network_error', `读取 Sales and Trends 日报失败（网络错误或超时${retryNote(context.retry)}）`)
   }
   if (response.status === 404) {
     await response.arrayBuffer()
@@ -633,14 +668,14 @@ async function fetchAppStoreAnalytics(
       if (typeof segmentUrl !== 'string' || segmentUrl === '') continue
       let response: Response
       try {
-        response = await fetchWithTimeout(
-          context.fetchImpl,
+        response = await fetchAppStoreWithRetry(
+          context,
           new URL(segmentUrl),
           { headers: { Accept: '*/*' } },
-          context.timeoutMs,
+          '下载 App Analytics 报表片段',
         )
       } catch {
-        throw new AppStoreReportError('app_store_network_error', '下载 App Analytics 报表片段失败（网络错误或超时）')
+        throw new AppStoreReportError('app_store_network_error', `下载 App Analytics 报表片段失败（网络错误或超时${retryNote(context.retry)}）`)
       }
       if (!response.ok) {
         throw new AppStoreReportError(
@@ -859,6 +894,7 @@ export interface SyncAppStoreParams {
   fetchImpl?: typeof fetch
   baseUrl?: string
   timeoutMs?: number
+  retryDelaysMs?: readonly number[]
 }
 
 export interface AppStoreSyncResult {
@@ -871,6 +907,7 @@ export interface AppStoreSyncResult {
   reviews: number
   analyticsPending: boolean
   lastSuccessAt: string
+  networkRetries: number
 }
 
 function resolveAppStoreWindow(
@@ -940,6 +977,10 @@ export async function syncAppStoreListing(params: SyncAppStoreParams): Promise<A
   const nowIso = now.toISOString()
   const { appleId } = appStoreParts(listing)
   const previous = await readAppStoreSnapshot(kv, listing)
+  const retry: AppStoreNetworkRetryState = {
+    delaysMs: params.retryDelaysMs ?? APP_STORE_RETRY_DELAYS_MS,
+    used: 0,
+  }
   let range: { from: string; to: string } | undefined
   try {
     range = resolveAppStoreWindow(listing, params.from, params.to, now)
@@ -948,6 +989,7 @@ export async function syncAppStoreListing(params: SyncAppStoreParams): Promise<A
       fetchImpl: params.fetchImpl ?? fetch,
       baseUrl: params.baseUrl ?? APP_STORE_CONNECT_API_BASE,
       timeoutMs: params.timeoutMs ?? APP_STORE_TIMEOUT_MS,
+      retry,
     }
     const sales = await fetchAppStoreSalesDays(context, listing, range.from, range.to)
     const reviews = await fetchAppStoreReviews(context, listing)
@@ -985,7 +1027,7 @@ export async function syncAppStoreListing(params: SyncAppStoreParams): Promise<A
       scope: 'Sales 日报 / App Analytics',
       from: range.from,
       to: range.to,
-      summary: `${sales.days.length} 个报告日 · 新下载 ${totals.newDownloads} · 更新 ${totals.updateDownloads} · 评论 ${reviews.length} · 设备 ${devices}${analyticsPending ? ' · App Analytics 待生成' : ''}`,
+      summary: `${sales.days.length} 个报告日 · 新下载 ${totals.newDownloads} · 更新 ${totals.updateDownloads} · 评论 ${reviews.length} · 设备 ${devices}${analyticsPending ? ' · App Analytics 待生成' : ''}${retry.used > 0 ? ` · 网络重试 ${retry.used} 次` : ''}`,
     })
     return {
       listingId: listing.id,
@@ -997,6 +1039,7 @@ export async function syncAppStoreListing(params: SyncAppStoreParams): Promise<A
       reviews: reviews.length,
       analyticsPending,
       lastSuccessAt: nowIso,
+      networkRetries: retry.used,
     }
   } catch (error) {
     const consecutiveFailures = (previous.lastError?.consecutiveFailures ?? 0) + 1

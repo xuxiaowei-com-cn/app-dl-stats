@@ -348,6 +348,7 @@ describe('iOS App Store', () => {
       devices: 1,
       reviews: 2,
       analyticsPending: false,
+      networkRetries: 0,
     })
     expect(mock.authorizations.length).toBeGreaterThan(0)
     expect(mock.authorizations.every((value) => value.startsWith('Bearer '))).toBe(true)
@@ -400,6 +401,60 @@ describe('iOS App Store', () => {
     expect(again.devices).toBe(1)
     expect(second.requests.some((url) => url.pathname.includes('/segments'))).toBe(false)
     expect(Object.keys((await readAppStoreSnapshot(kv, listing)).deviceDays)).toHaveLength(2)
+  })
+
+  it('iOS 网络错误或超时会自动重试，成功后记录网络重试次数', async () => {
+    const kv = new MemoryKV()
+    const mock = createAppleFetch()
+    let transientFailures = 2
+    let attempts = 0
+    const flakyFetch: typeof fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/v1/analyticsReports/report-old/instances' && transientFailures > 0) {
+        transientFailures -= 1
+        attempts += 1
+        throw new TypeError('temporary network')
+      }
+      return mock.fetchImpl(input, init)
+    }
+    const result = await syncAppStoreListing({
+      listing, kv, credential, now: NOW,
+      fetchImpl: flakyFetch, baseUrl: 'https://api.test', retryDelaysMs: [0, 0],
+    })
+    expect(result.networkRetries).toBe(2)
+    expect(attempts).toBe(2)
+    const snapshot = await readAppStoreSnapshot(kv, listing)
+    expect(snapshot.lastError).toBeNull()
+    expect(snapshot.analyticsProcessedThrough).toBe('2026-12-23')
+    expect((await readUpdateLog(kv, listing.id))[0]?.summary).toContain('网络重试 2 次')
+  })
+
+  it('iOS 网络重试耗尽后保留成功数据并记录一次失败', async () => {
+    const kv = new MemoryKV()
+    await syncAppStoreListing({
+      listing, kv, credential, now: NOW,
+      fetchImpl: createAppleFetch().fetchImpl, baseUrl: 'https://api.test',
+    })
+    let attempts = 0
+    const alwaysFail: typeof fetch = async () => {
+      attempts += 1
+      throw new TypeError('network down')
+    }
+    await expect(syncAppStoreListing({
+      listing, kv, credential, now: new Date('2026-12-25T01:00:00.000Z'),
+      from: '2026-12-21', to: '2026-12-21',
+      fetchImpl: alwaysFail, baseUrl: 'https://api.test', retryDelaysMs: [0, 0],
+    })).rejects.toThrow(/已自动重试 2 次/)
+    expect(attempts).toBe(3)
+    const snapshot = await readAppStoreSnapshot(kv, listing)
+    expect(Object.keys(snapshot.days)).toHaveLength(2)
+    expect(snapshot.lastError).toMatchObject({
+      code: 'app_store_network_error',
+      consecutiveFailures: 1,
+    })
+    const log = (await readUpdateLog(kv, listing.id))[0]
+    expect(log).toMatchObject({ ok: false })
+    expect(log?.error?.message).toContain('已自动重试 2 次')
   })
 
   it('同步失败时保留上次成功数据并记录错误，支持经受保护的同步入口触发', async () => {

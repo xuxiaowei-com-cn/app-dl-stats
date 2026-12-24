@@ -486,6 +486,7 @@ iOS App Store 数据同步请求体：
 
 - `from` / `to` 可省略；省略时拉取最近 7 天（截至 UTC 昨天），显式传入时最多 180 天，超过由 `sync:trigger` 自动拆分；
 - 同一次请求读取 Sales 日报（按报告日逐日请求）、Customer Reviews（按 `-createdDate` 分页）和 App Analytics（读取已创建的 Analytics Reports 请求、`App Downloads Standard` 报表的每日实例与片段）；Sales 日报 404 视为该日没有可下载报告，不记 0；
+- App Store Connect 的 JSON 请求、Sales 日报下载和 App Analytics 片段下载遇到网络错误或超时时，同一次同步最多自动重试 2 次，间隔约 1 秒、3 秒；HTTP 错误和结构错误不会重试。仍失败时错误消息会注明本次同步已自动重试的次数，成功后若发生过重试，更新日志摘要会显示“网络重试 N 次”；
 - 需要该渠道配置 `credential` 和 `APP_STORE_CONNECT_CREDENTIAL_<名称>`。App Analytics 请求使用「管理」权限的 Team API Key 创建，`ONGOING` 用于后续日报、`ONE_TIME_SNAPSHOT` 用于回填历史；首份报告约需 1–2 天。未生成前使用 Sales 日报的 `Device` 设备类别回退；
 - 快照保存于 `dlstats_v1_<listingId>_appstore`；Analytics 实例按 `processingDate` 增量处理，同一天在较新实例中覆盖旧值；
 - 同步成功不改写华为、Google Play、GitHub 或 GitCode 的快照。

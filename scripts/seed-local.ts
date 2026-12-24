@@ -274,7 +274,7 @@ async function main(): Promise<number> {
               now,
               ...(range === null ? {} : { from: range.from, to: range.to }),
             })
-            console.log(`  ${listing.id}: ${result.days} 个报告日，${result.devices} 个设备，${result.reviews} 条评论${result.analyticsPending ? '，App Analytics 待生成' : ''}`)
+            console.log(`  ${listing.id}: ${result.days} 个报告日，${result.devices} 个设备，${result.reviews} 条评论${result.analyticsPending ? '，App Analytics 待生成' : ''}${result.networkRetries > 0 ? `，网络重试 ${result.networkRetries} 次` : ''}`)
           }
         } catch (error) {
           failures += 1
