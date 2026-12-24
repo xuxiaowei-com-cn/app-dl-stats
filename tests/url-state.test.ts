@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   buildCanonicalRouteUrl,
   buildRouteUrl,
+  buildUpdateLogUrl,
   dimensionFromPathname,
   pathForDimension,
+  readUpdateLogFilterState,
   readRouteState,
 } from '../src/lib/url-state'
 
@@ -174,5 +176,23 @@ describe('页面 URL 状态', () => {
     expect(readRouteState('https://example.test/models?from=2026-12-10&to=2026-12-12')).toMatchObject({
       dimension: 'model', from: '2026-12-10', to: '2026-12-12',
     })
+  })
+
+  it('数据更新日志的成功、失败和渠道筛选可以从 URL 读取并生成链接', () => {
+    expect(buildUpdateLogUrl({
+      app: 'forum-dock', status: 'failed', channel: 'forum-dock-ios-app-store',
+    })).toBe('/updates?app=forum-dock&status=failed&channel=forum-dock-ios-app-store')
+    expect(buildUpdateLogUrl({ app: 'forum-dock', status: 'all', channel: null }))
+      .toBe('/updates?app=forum-dock')
+    expect(buildUpdateLogUrl({})).toBe('/updates')
+
+    expect(readUpdateLogFilterState(
+      '/updates?app=forum-dock&status=ok&channel=forum-dock-google-play',
+    )).toEqual({ status: 'ok', channel: 'forum-dock-google-play' })
+    expect(readUpdateLogFilterState(
+      'https://example.test/updates?status=failed&channel=forum-dock-huawei-android',
+    )).toEqual({ status: 'failed', channel: 'forum-dock-huawei-android' })
+    expect(readUpdateLogFilterState('/updates?status=other&channel='))
+      .toEqual({ status: 'all', channel: null })
   })
 })

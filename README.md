@@ -258,7 +258,8 @@ iOS 快照保存于 `dlstats_v1_<listingId>_appstore`，包含 `days`、`deviceD
 - 记录同步时间（页面按北京时间显示）、渠道、维度（按日数据、机型 / 设备、评论、Google Play、iOS App Store、GitHub、GitCode）、日期范围或窗口、结果、摘要和公开错误；
 - 定时任务、手动触发和失败后的重试都是一次独立同步，因此会分别留下记录；不记录任何凭证或密钥；
 - 日志只从功能上线后开始积累，之前只有各快照的 `lastSuccessAt` / `lastError`，不会伪造历史日志；
-- 独立页面是 `/updates`（别名 `/update-log`），支持按成功 / 失败和渠道筛选；入口在首页顶部“数据更新日志”和页脚；
+- 独立页面是 `/updates`（别名 `/update-log`），支持按成功 / 失败和渠道筛选；成功、失败和总记录数都可直接点击，入口在首页顶部“数据更新日志”和页脚；
+- 筛选状态写入 URL：`/updates?app=forum-dock&status=failed&channel=forum-dock-ios-app-store`。`status` 为 `ok` 或 `failed`，不写表示全部；`channel` 为渠道 listing id；`app` 指定应用。刷新、分享链接和浏览器前进 / 后退都会保持筛选；
 - 接口：`GET /api/update-log?app=forum-dock&limit=100`，`limit` 为 1–200。
 
 ## 访问统计

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import type {
   ApiErrorBody,
   DataUpdateDimension,
@@ -8,13 +8,13 @@ import type {
   DataUpdateLogResponse,
   ProviderId,
 } from '../shared/types'
+import { buildUpdateLogUrl, readUpdateLogFilterState, type UpdateLogStatus } from './lib/url-state'
 
 const route = useRoute()
+const router = useRouter()
 const data = ref<DataUpdateLogResponse | null>(null)
 const loading = ref(true)
 const errorMessage = ref('')
-const statusFilter = ref<'all' | 'ok' | 'failed'>('all')
-const sourceFilter = ref('all')
 let sequence = 0
 
 const statusOptions = [
@@ -85,13 +85,24 @@ function statusLabel(entry: DataUpdateLogEntry): string {
 }
 
 const sourceOptions = computed(() => data.value?.app.listings ?? [])
+const queryState = computed(() => readUpdateLogFilterState(route.fullPath))
+const statusFilter = computed(() => queryState.value.status)
+const sourceFilter = computed(() => {
+  const channel = queryState.value.channel
+  return channel !== null && sourceOptions.value.some((listing) => listing.id === channel)
+    ? channel
+    : 'all'
+})
 
 const entries = computed(() => data.value?.entries ?? [])
 
-const filteredEntries = computed(() => entries.value.filter((entry) => {
+const sourceEntries = computed(() => entries.value.filter((entry) =>
+  sourceFilter.value === 'all' || entry.listingId === sourceFilter.value,
+))
+
+const filteredEntries = computed(() => sourceEntries.value.filter((entry) => {
   if (statusFilter.value === 'ok' && !entry.ok) return false
   if (statusFilter.value === 'failed' && entry.ok) return false
-  if (sourceFilter.value !== 'all' && entry.listingId !== sourceFilter.value) return false
   return true
 }))
 
@@ -106,8 +117,26 @@ const groupedEntries = computed(() => {
   return [...groups.entries()].map(([key, items]) => ({ key, label: dateLabel(key), items }))
 })
 
-const okCount = computed(() => filteredEntries.value.filter((entry) => entry.ok).length)
-const failedCount = computed(() => filteredEntries.value.length - okCount.value)
+const okCount = computed(() => sourceEntries.value.filter((entry) => entry.ok).length)
+const failedCount = computed(() => sourceEntries.value.length - okCount.value)
+
+function setStatusFilter(status: UpdateLogStatus): void {
+  void router.push(buildUpdateLogUrl({
+    app: appId.value,
+    status,
+    channel: sourceFilter.value === 'all' ? null : sourceFilter.value,
+  }))
+}
+
+function setSourceFilter(event: Event): void {
+  const target = event.target
+  if (!(target instanceof HTMLSelectElement)) return
+  void router.push(buildUpdateLogUrl({
+    app: appId.value,
+    status: statusFilter.value,
+    channel: target.value === 'all' ? null : target.value,
+  }))
+}
 
 function entryRange(entry: DataUpdateLogEntry): string {
   const range = entry.from === null || entry.to === null
@@ -227,10 +256,30 @@ watch(() => appId.value, () => { void loadLog() }, { immediate: true })
         <section class="panel updates-board" aria-label="数据更新日志">
           <div class="updates-toolbar">
             <div class="updates-counts">
-              <strong>{{ filteredEntries.length }}</strong>
-              <span>条记录</span>
-              <span class="updates-count-ok">成功 {{ okCount }}</span>
-              <span class="updates-count-fail">失败 {{ failedCount }}</span>
+              <button
+                type="button"
+                class="updates-count-link updates-count-total"
+                :class="{ active: statusFilter === 'all' }"
+                :aria-pressed="statusFilter === 'all'"
+                :aria-label="`显示全部记录，共 ${sourceEntries.length} 条`"
+                @click="setStatusFilter('all')"
+              ><strong>{{ sourceEntries.length }}</strong><span>条记录</span></button>
+              <button
+                type="button"
+                class="updates-count-link updates-count-ok"
+                :class="{ active: statusFilter === 'ok' }"
+                :aria-pressed="statusFilter === 'ok'"
+                :aria-label="`仅显示成功记录，共 ${okCount} 条`"
+                @click="setStatusFilter('ok')"
+              >成功 {{ okCount }}</button>
+              <button
+                type="button"
+                class="updates-count-link updates-count-fail"
+                :class="{ active: statusFilter === 'failed' }"
+                :aria-pressed="statusFilter === 'failed'"
+                :aria-label="`仅显示失败记录，共 ${failedCount} 条`"
+                @click="setStatusFilter('failed')"
+              >失败 {{ failedCount }}</button>
             </div>
             <div class="updates-filters">
               <div class="updates-status-filter" role="group" aria-label="同步结果筛选">
@@ -241,10 +290,15 @@ watch(() => appId.value, () => { void loadLog() }, { immediate: true })
                   class="preset-button"
                   :class="{ active: statusFilter === option.value }"
                   :aria-pressed="statusFilter === option.value"
-                  @click="statusFilter = option.value"
+                  @click="setStatusFilter(option.value)"
                 >{{ option.label }}</button>
               </div>
-              <select v-model="sourceFilter" class="updates-source-select" aria-label="按渠道筛选">
+              <select
+                :value="sourceFilter"
+                class="updates-source-select"
+                aria-label="按渠道筛选"
+                @change="setSourceFilter"
+              >
                 <option value="all">全部渠道</option>
                 <option v-for="listing in sourceOptions" :key="listing.id" :value="listing.id">{{ listing.label }}</option>
               </select>
@@ -321,6 +375,11 @@ watch(() => appId.value, () => { void loadLog() }, { immediate: true })
 .updates-counts strong { color: var(--ink); font-family: var(--serif); font-size: 28px; font-weight: 500; line-height: 1; }
 .updates-count-ok { color: #2d7658; }
 .updates-count-fail { color: var(--danger); }
+.updates-count-total { display: inline-flex; align-items: baseline; gap: 4px; }
+.updates-count-link { padding: 1px 0; border: 0; border-bottom: 1px dotted currentColor; background: transparent; color: inherit; font: inherit; line-height: 1.3; cursor: pointer; }
+.updates-count-link:hover { border-bottom-style: solid; }
+.updates-count-link.active { border-bottom-style: solid; font-weight: 650; }
+.updates-count-link:focus-visible { outline: 2px solid var(--forest); outline-offset: 3px; border-radius: 2px; }
 .updates-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .updates-status-filter { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: #e8ebe4; }
 .updates-status-filter .preset-button { padding: 5px 10px; font-size: 11px; }

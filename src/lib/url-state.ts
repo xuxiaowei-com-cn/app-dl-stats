@@ -2,6 +2,7 @@ export type Dimension = 'date' | 'model' | 'comments' | 'googleplay' | 'ios' | '
 
 export const PERIOD_KEYS = ['7d', '30d', '90d', '365d', 'all'] as const
 export type PeriodKey = (typeof PERIOD_KEYS)[number]
+export type UpdateLogStatus = 'all' | 'ok' | 'failed'
 
 const DIMENSION_PATHS: Record<Dimension, string> = {
   date: '/',
@@ -85,6 +86,36 @@ export function readRouteState(input: string | URL): RouteState {
     from: url.searchParams.get('from'),
     to: url.searchParams.get('to'),
   }
+}
+
+export interface UpdateLogFilterState {
+  status: UpdateLogStatus
+  channel: string | null
+}
+
+export function readUpdateLogFilterState(input: string | URL): UpdateLogFilterState {
+  const url = typeof input === 'string' ? new URL(input, 'https://example.invalid') : input
+  const rawStatus = url.searchParams.get('status')
+  const rawChannel = url.searchParams.get('channel')?.trim() ?? ''
+  return {
+    status: rawStatus === 'ok' || rawStatus === 'failed' ? rawStatus : 'all',
+    channel: rawChannel === '' ? null : rawChannel,
+  }
+}
+
+export function buildUpdateLogUrl(input: {
+  app?: string | null
+  status?: UpdateLogStatus
+  channel?: string | null
+}): string {
+  const query = new URLSearchParams()
+  if (input.app !== undefined && input.app !== null && input.app !== '') query.set('app', input.app)
+  if (input.status === 'ok' || input.status === 'failed') query.set('status', input.status)
+  if (input.channel !== undefined && input.channel !== null && input.channel !== '') {
+    query.set('channel', input.channel)
+  }
+  const search = query.toString()
+  return `/updates${search === '' ? '' : `?${search}`}`
 }
 
 export function buildRouteUrl(input: RouteHref): string {
