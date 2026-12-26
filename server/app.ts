@@ -60,6 +60,7 @@ import {
   type AppStoreConnectCredential,
 } from './appstore'
 import { buildUpdateLogResponse, UPDATE_LOG_LIMIT } from './update-log'
+import { importListing, parseImportRequest } from './import'
 
 function isHuaweiListing(listing: AppConfig['listings'][number]): boolean {
   return listing.provider === 'huawei-android' || listing.provider === 'huawei-harmony'
@@ -79,6 +80,7 @@ export interface EdgeDependencies {
 }
 
 const MAX_INTERNAL_BODY_BYTES = 16_384
+const MAX_IMPORT_BODY_BYTES = 262_144
 
 function jsonResponse(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
@@ -886,6 +888,30 @@ async function handleSync(
   return jsonResponse({ ok: true, startedAt: now.toISOString(), jobs, results: await runDateJobs() })
 }
 
+async function handleImport(
+  request: Request,
+  deps: EdgeDependencies,
+  config: AppsConfig,
+): Promise<Response> {
+  const secret = deps.env.SYNC_HMAC_SECRET ?? ''
+  const rawBody = await request.text()
+  if (Buffer.byteLength(rawBody, 'utf8') > MAX_IMPORT_BODY_BYTES) {
+    throw new AppError('body_too_large', '请求体过大', 413)
+  }
+  verifySyncRequest(secret, {
+    timestamp: request.headers.get('x-sync-timestamp') ?? '',
+    nonce: request.headers.get('x-sync-nonce') ?? '',
+    body: rawBody,
+    signature: request.headers.get('x-sync-signature') ?? '',
+  }, Math.floor((deps.now?.() ?? new Date()).getTime() / 1000))
+  const parsed = parseImportRequest(rawBody, config)
+  const now = deps.now?.() ?? new Date()
+  return jsonResponse({
+    ok: true,
+    ...await importListing({ kv: getKv(deps), now }, parsed),
+  })
+}
+
 export async function handleRequest(
   request: Request,
   deps: EdgeDependencies,
@@ -923,6 +949,9 @@ export async function handleRequest(
     }
     if (request.method === 'POST' && url.pathname === '/internal/sync') {
       return await handleSync(request, deps, config)
+    }
+    if (request.method === 'POST' && url.pathname === '/internal/import') {
+      return await handleImport(request, deps, config)
     }
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/internal/')) {
       throw new AppError('not_found', '接口不存在', 404)

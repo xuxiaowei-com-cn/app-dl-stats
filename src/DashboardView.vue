@@ -23,10 +23,11 @@ import {
   buildDailyPoints,
   computeTotals,
   shiftDays,
+  type ChartGranularity,
 } from './lib/stats'
 
 type Preset = PeriodKey | 'custom'
-type GranularityMode = 'auto' | 'day' | 'month'
+type GranularityMode = 'auto' | ChartGranularity
 
 const route = useRoute()
 const router = useRouter()
@@ -202,7 +203,7 @@ const dailyPoints = computed(() => {
   if (stats.value === null) return []
   return buildDailyPoints(activeListings.value, stats.value.range.from, stats.value.range.to)
 })
-const chartGranularity = computed<'day' | 'month'>(() => {
+const chartGranularity = computed<ChartGranularity>(() => {
   if (granularityMode.value !== 'auto') return granularityMode.value
   return autoGranularity(stats.value?.rangeDays ?? 0)
 })
@@ -1037,6 +1038,7 @@ onMounted(() => { void initialize() })
               <div class="granularity" role="group" aria-label="图表时间粒度">
                 <button type="button" :class="{ active: granularityMode === 'auto' }" :aria-pressed="granularityMode === 'auto'" @click="granularityMode = 'auto'">自动</button>
                 <button type="button" :class="{ active: granularityMode === 'day' }" :aria-pressed="granularityMode === 'day'" @click="granularityMode = 'day'">按日</button>
+                <button type="button" :class="{ active: granularityMode === 'week' }" :aria-pressed="granularityMode === 'week'" @click="granularityMode = 'week'">按周</button>
                 <button type="button" :class="{ active: granularityMode === 'month' }" :aria-pressed="granularityMode === 'month'" @click="granularityMode = 'month'">按月</button>
               </div>
             </header>
@@ -1050,7 +1052,7 @@ onMounted(() => { void initialize() })
               :chart-title="dateMetricLabels.chartTitle"
             />
             <p class="panel-foot">
-              {{ activeListings.length === 0 ? '请至少选择一个渠道。' : '数据点缺失时不连线，也不按 0 处理；按月汇总只累加该月内实际返回的日期。' }}
+              {{ activeListings.length === 0 ? '请至少选择一个渠道。' : '数据点缺失时不连线，也不按 0 处理；按周 / 按月汇总只累加桶内实际返回的日期。' }}
             </p>
           </section>
 

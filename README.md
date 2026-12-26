@@ -58,6 +58,7 @@ GitCode：https://app.xuxiaowei.com.cn/gitcode
 
 页面刷新、复制链接和浏览器前进后退都会恢复对应状态；`/daily` 是 `/` 的别名，`/googleplay` 是 `/google-play` 的别名，`/ios-app-store`、`/app-store` 是 `/ios` 的别名，未知路径回到默认按日趋势。GitHub / GitCode 视图不带 `period`。
 首页按日趋势的渠道包含华为安卓、华为鸿蒙、Google Play 和 iOS App Store；机型 / 设备和评论也把 Google Play、iOS App Store 作为可选渠道。Google Play 与 iOS App Store 的 Sales 日报按 PT 日期解释，华为按 UTC；评论页统一使用 UTC。
+首页趋势图可选自动、按日、按周、按月。按周使用 UTC 自然周（周一到周日）聚合，首尾不足一周时只汇总范围内实际日期；缺失日期不补 0，仍会提示缺少天数。
 
 ![按日下载趋势和最后同步日期](docs/dashboard.png)
 
@@ -531,6 +532,31 @@ pnpm sync:trigger -- --listing forum-dock-ios-app-store --dimension appstore --f
 
 脚本收到 `202` 后会轮询 `/api/stats`、`/api/models`、`/api/comments`、`/api/googleplay`、`/api/appstore`、`/api/github` 或 `/api/gitcode` 的 `lastAttemptAt` 直到确认任务写入 KV（或看到错误）。`--no-wait` 只接收 `202` 就返回，此时不会自动拆大区间。
 
+### 本地同步后增量上传
+
+云端访问 Apple / Google 网络失败时，可以先在本机用 `local:seed` 同步，再只上传新增或变化的数据：
+
+```bash
+export STATS_BASE_URL=https://你的域名
+export SYNC_HMAC_SECRET='...'
+
+# 本地先同步（Google Play 可能需要配置 HTTP(S)_PROXY；Node fetch 需 NODE_OPTIONS=--use-env-proxy）
+pnpm local:seed -- --googleplay --appstore
+
+# 查看本地快照与云端当前快照的差异，不发请求
+pnpm local:push -- --dry-run
+
+# 通过 POST /internal/import 上传差异；也可加 --listing forum-dock-ios-app-store
+pnpm local:push
+```
+
+- `local:push` 不会整包覆盖：它读取云端当前快照，只发送新增或变化的日期、设备、评分、评论和 Analytics 进度；
+- 请求带 `baseLastSuccessAt`，如果云端在比较之后又更新过，会返回 `409 import_conflict`，不会用旧本地数据覆盖；
+- 本地成功后云端 KV 最迟约 300 秒同步到边缘节点，期间页面可能仍显示旧值；
+- 本地 `local:seed` 还会顺带同步华为，缺华为本地凭证时整体可能退出 1，但已成功的 iOS / Google Play 快照仍会写入本地；
+- 不要同时给同一个渠道运行云端 `sync:trigger` 和本地 `local:push`；
+- `/internal/import` 目前只支持 iOS App Store 与 Google Play，复用 `SYNC_HMAC_SECRET` HMAC 鉴权，请求体上限 256 KiB。
+
 ### 定时任务
 
 定时器只负责以 HMAC 调同步入口，不需要也不应该拿到华为服务账号或 GitHub Token。可用阿里云函数计算（FC）定时触发器或任意可信的定时执行环境运行上面的 `pnpm sync:trigger`。建议顺序：
@@ -627,6 +653,7 @@ pnpm build
 | GET | `/api/gitcode?app=forum-dock` | GitCode 仓库每日下载使用量、累计量和同步状态 |
 | GET | `/api/health` | 运行状态和服务器时间，不访问 KV |
 | POST | `/internal/sync` | HMAC 保护的同步入口；见上 |
+| POST | `/internal/import` | 本地 iOS / Google Play 增量导入；必须带与 `/internal/sync` 相同的 HMAC 请求头 |
 
 `StatsResponse` 中每个渠道带 `lastAttemptAt`、`lastSuccessAt`、`lastError`；页面顶部的“最后成功同步”按当前视图取对应渠道的 `lastSuccessAt` 最大值，以北京时间显示。华为渠道卡片显示各自的最后成功同步时间，评论、Google Play、iOS App Store、GitHub 和 GitCode 视图也分别显示最后同步时间。
 
@@ -638,7 +665,7 @@ pnpm typecheck
 pnpm build
 ```
 
-测试不调用外部服务（评论、Google Play、iOS App Store、GitHub、GitCode 都通过模拟响应覆盖，包括分页、日期范围拆分、失败保留和 API 路由）。真实接口的只读联调用上面 `local:seed` / 独立脚本完成，密钥只来自环境变量。已验证 2024-08-30 至 2026-12-21 的华为安卓/鸿蒙接口、鸿蒙机型 5 个窗口、华为评论两套接口、Google Play 的安装/设备/评分/评论报表、App Store Connect Sales 日报与 Customer Reviews；App Analytics 已创建请求，等待 Apple 生成首份实例后验证设备明细。
+测试不调用外部服务（评论、Google Play、iOS App Store、GitHub、GitCode 都通过模拟响应覆盖，包括分页、日期范围拆分、失败保留和 API 路由）。真实接口的只读联调用上面 `local:seed` / 独立脚本完成，密钥只来自环境变量。已验证 2024-08-30 至 2026-12-21 的华为安卓/鸿蒙接口、鸿蒙机型 5 个窗口、华为评论两套接口、Google Play 的安装/设备/评分/评论报表、App Store Connect Sales 日报、Customer Reviews 及 App Analytics（TSV，已收到 2026-12-23、12-24、12-25 三个实例并本地验证设备明细）。
 
 ### 验证边界
 

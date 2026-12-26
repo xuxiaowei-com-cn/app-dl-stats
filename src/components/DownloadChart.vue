@@ -5,13 +5,13 @@ import { LineChart } from 'echarts/charts'
 import { AriaComponent, GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsOption } from 'echarts'
-import type { ChartPoint } from '../lib/stats'
+import type { ChartGranularity, ChartPoint } from '../lib/stats'
 
 echarts.use([LineChart, GridComponent, TooltipComponent, AriaComponent, CanvasRenderer])
 
 const props = defineProps<{
   points: ChartPoint[]
-  granularity: 'day' | 'month'
+  granularity: ChartGranularity
   totalLabel?: string
   newLabel?: string
   updateLabel?: string
@@ -101,7 +101,7 @@ function buildOption(): EChartsOption {
     aria: {
       enabled: true,
       decal: { show: false },
-      label: { description: `${chartTitle.value}折线图，共 ${props.points.length} 个日期点，${timezoneLabel.value} 日期` },
+      label: { description: `${chartTitle.value}折线图，共 ${props.points.length} 个时间点，${timezoneLabel.value} 日期` },
     },
     grid: { left: 10, right: 14, top: 18, bottom: 8, containLabel: true },
     tooltip: {
@@ -204,7 +204,7 @@ onBeforeUnmount(() => {
       <span><i class="legend-line legend-line-total" />{{ totalLabel }}</span>
       <span><i class="legend-line legend-line-new" />{{ newLabel }}</span>
       <span><i class="legend-line legend-line-update" />{{ updateLabel }}</span>
-      <span class="legend-note">{{ granularity === 'day' ? '按日' : '按月汇总' }} · {{ timezoneLabel }}</span>
+      <span class="legend-note">{{ granularity === 'day' ? '按日' : granularity === 'week' ? '按周汇总' : '按月汇总' }} · {{ timezoneLabel }}</span>
     </div>
     <div class="chart-canvas">
       <div ref="host" class="echarts-host" />

@@ -537,7 +537,7 @@ function analyticsDownloadClass(value: string): 'new' | 'update' | null {
 }
 
 /**
- * App Store Connect App Analytics「App Downloads」的 CSV。
+ * App Store Connect App Analytics「App Downloads」的 TSV / CSV。
  * 同一个日期可能在多个实例中出现，由调用方按 processingDate 覆盖旧值，避免重复累加。
  */
 export function parseAppStoreAnalyticsReport(
@@ -545,7 +545,9 @@ export function parseAppStoreAnalyticsReport(
   appleId: string,
   statsFrom: string,
 ): AppStoreDeviceDay[] {
-  const { header, rows } = tableRows(text, ',')
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? ''
+  const delimiter = firstLine.includes('\t') ? '\t' : ','
+  const { header, rows } = tableRows(text, delimiter)
   if (header.length === 0) return []
   requiredColumn(header, 'Date', 'App Downloads')
   requiredColumn(header, 'App Apple Identifier', 'App Downloads')

@@ -31,6 +31,8 @@ export interface ChartPoint {
   missingDays: number
 }
 
+export type ChartGranularity = 'day' | 'week' | 'month'
+
 function dayMap(listing: ListingStats): Map<string, DailyDownloadCounts> {
   return new Map(listing.days.map((day) => [day.date, day]))
 }
@@ -74,7 +76,7 @@ function monthLabel(month: string, includeYear: boolean): string {
 
 export function aggregateChart(
   daily: DailyPoint[],
-  granularity: 'day' | 'month',
+  granularity: ChartGranularity,
 ): ChartPoint[] {
   if (granularity === 'day') {
     return daily.map((point) => ({
@@ -90,15 +92,15 @@ export function aggregateChart(
       missingDays: point.hasData ? 0 : 1,
     }))
   }
-  const byMonth = new Map<string, DailyPoint[]>()
+  const buckets = new Map<string, DailyPoint[]>()
   for (const point of daily) {
-    const month = point.date.slice(0, 7)
-    const bucket = byMonth.get(month)
-    if (bucket === undefined) byMonth.set(month, [point])
+    const key = granularity === 'week' ? weekStart(point.date) : point.date.slice(0, 7)
+    const bucket = buckets.get(key)
+    if (bucket === undefined) buckets.set(key, [point])
     else bucket.push(point)
   }
   const differentYears = new Set(daily.map((point) => point.date.slice(0, 4))).size > 1
-  return [...byMonth.entries()].map(([month, points]) => {
+  return [...buckets.entries()].map(([key, points]) => {
     let newDownloads = 0
     let updateDownloads = 0
     let totalDownloads = 0
@@ -111,12 +113,20 @@ export function aggregateChart(
     }
     const startDate = points[0]?.date as string
     const endDate = points.at(-1)?.date as string
+    const label = granularity === 'month'
+      ? monthLabel(key, differentYears)
+      : key.slice(5).replace('-', '.')
+    const longLabel = granularity === 'month' && startDate === endDate
+      ? key
+      : startDate === endDate
+        ? startDate
+        : `${startDate} 至 ${endDate}`
     return {
-      key: month,
+      key,
       startDate,
       endDate,
-      label: monthLabel(month, differentYears),
-      longLabel: startDate === endDate ? month : `${startDate} 至 ${endDate}`,
+      label,
+      longLabel,
       newDownloads,
       updateDownloads,
       totalDownloads,
@@ -124,6 +134,11 @@ export function aggregateChart(
       missingDays,
     }
   })
+}
+
+function weekStart(date: string): string {
+  const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay()
+  return addDays(date, -((weekday + 6) % 7))
 }
 
 export function computeTotals(

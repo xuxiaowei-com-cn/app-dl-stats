@@ -313,6 +313,17 @@ describe('iOS App Store', () => {
     expect(parseAppStoreAnalyticsReport(other, APPLE_ID, '2026-12-21')).toEqual([])
   })
 
+  it('解析 App Analytics 的 TSV 报告', () => {
+    const rows = parseAppStoreAnalyticsReport(
+      instances[1]!.csv.replaceAll(',', '\t'), APPLE_ID, '2026-12-21',
+    )
+    expect(rows).toHaveLength(2)
+    expect(rows[1]).toMatchObject({
+      date: '2026-12-22', device: 'iPhone 15 Pro',
+      newDownloads: 5, updateDownloads: 2, totalDownloads: 7,
+    })
+  })
+
   it('Sales 日报 Device 字段可作为 App Analytics 生成前的设备类别回退', () => {
     const rows = parseAppStoreSalesDeviceReport(salesDayReport(), 'io.xuxiaowei.www', '2026-12-22')
     expect(rows.find((row) => row.device === 'iPhone')).toMatchObject({

@@ -45,6 +45,7 @@
     "test": "vitest run",
     "typecheck": "vue-tsc --noEmit",
     "local:seed": "tsx scripts/seed-local.ts",
+    "local:push": "tsx scripts/local-push.ts",
     "sync:trigger": "tsx scripts/trigger-sync.ts",
     "esa:dev": "esa-cli dev",
     "esa:deploy": "esa-cli deploy --environment production"

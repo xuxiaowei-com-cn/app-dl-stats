@@ -8,7 +8,7 @@ import { FileKV } from './lib/file-kv'
 
 const port = Number(process.env.PORT ?? '8787')
 const root = resolve('dist')
-const kv = new FileKV()
+const kv = new FileKV(process.env.LOCAL_KV_FILE)
 const localEnv: Record<string, string | undefined> = { ...process.env }
 // 仅本机开发便利：允许用私钥文件路径注入，不把私钥内容写进脚本或 KV。
 if (
