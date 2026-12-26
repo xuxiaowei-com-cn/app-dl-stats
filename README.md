@@ -334,11 +334,11 @@ pnpm local:seed -- --models
 
 第一次会按 ≤180 天拆段，拉取两个渠道的全部历史；以后再执行不带参数的命令，只拉最近 7 天。`--models` 会依次同步 5 个鸿蒙机型窗口（仅鸿蒙）。本机数据保存在被 `.gitignore` 忽略的 `.local/kv.json`，同时生成供 ESA CLI 本地运行时使用的 `kv.json`。
 
-GitHub 和 GitCode 数据可以分别用 `pnpm local:seed -- --github`（可选 `GITHUB_TOKEN`）和 `pnpm local:seed -- --gitcode` 同步；这两个开关也可以同时传。它们仍会顺带拉取华为的日常增量，需要本机提供华为凭证。
+GitHub 和 GitCode 数据可以分别用 `pnpm local:seed -- --github`（可选 `GITHUB_TOKEN`）和 `pnpm local:seed -- --gitcode` 同步；这两个开关也可以同时传。它们默认仍会顺带拉取华为的日常增量，需要本机提供华为凭证；加 `--no-huawei` 可只同步指定来源。
 
-Google Play 数据用 `pnpm local:seed -- --googleplay` 同步。可使用 `GOOGLE_PLAY_SERVICE_ACCOUNT_FILE` 指向服务账号 JSON 文件，或把 `GOOGLE_PLAY_CREDENTIAL_<名称>` 设为同一份 JSON；它同样会顺带拉取华为日常增量。真实的 Google Play 数据同步需要能访问 Google OAuth 与 `storage.googleapis.com`（本机通过代理时设置 `HTTPS_PROXY` 和 `NODE_USE_ENV_PROXY=1`）。
+Google Play 数据用 `pnpm local:seed -- --googleplay` 同步。可使用 `GOOGLE_PLAY_SERVICE_ACCOUNT_FILE` 指向服务账号 JSON 文件，或把 `GOOGLE_PLAY_CREDENTIAL_<名称>` 设为同一份 JSON；它默认还会顺带拉取华为日常增量，加 `--no-huawei` 可只同步 Google Play。真实的 Google Play 数据同步需要能访问 Google OAuth 与 `storage.googleapis.com`（本机通过代理时设置 `HTTPS_PROXY` 和 `NODE_OPTIONS=--use-env-proxy`）。
 
-iOS App Store 数据用 `pnpm local:seed -- --appstore` 同步。可把 `APP_STORE_CONNECT_CREDENTIAL_FILE` 指向 App Store Connect API 密钥 JSON（包含 `issuerId`、`keyId`、`privateKey`），或设置 `APP_STORE_CONNECT_CREDENTIAL_IOS_MAIN` 为同一份 JSON；它同样会顺带拉取华为日常增量。App Analytics 需要先通过 `POST /v1/analyticsReportRequests` 创建 `ONGOING` / `ONE_TIME_SNAPSHOT` 请求，首份报告可能需要 1–2 天。
+iOS App Store 数据用 `pnpm local:seed -- --appstore` 同步。可把 `APP_STORE_CONNECT_CREDENTIAL_FILE` 指向 App Store Connect API 密钥 JSON（包含 `issuerId`、`keyId`、`privateKey`），或设置 `APP_STORE_CONNECT_CREDENTIAL_IOS_MAIN` 为同一份 JSON；它默认还会顺带拉取华为日常增量，加 `--no-huawei` 可只同步 iOS。App Analytics 需要先通过 `POST /v1/analyticsReportRequests` 创建 `ONGOING` / `ONE_TIME_SNAPSHOT` 请求，首份报告可能需要 1–2 天。
 
 ### 本地看板
 
@@ -553,7 +553,7 @@ pnpm local:push
 - `local:push` 不会整包覆盖：它读取云端当前快照，只发送新增或变化的日期、设备、评分、评论和 Analytics 进度；
 - 请求带 `baseLastSuccessAt`，如果云端在比较之后又更新过，会返回 `409 import_conflict`，不会用旧本地数据覆盖；
 - 本地成功后云端 KV 最迟约 300 秒同步到边缘节点，期间页面可能仍显示旧值；
-- 本地 `local:seed` 还会顺带同步华为，缺华为本地凭证时整体可能退出 1，但已成功的 iOS / Google Play 快照仍会写入本地；
+- 本地 `local:seed` 默认还会顺带同步华为，缺华为本地凭证时整体可能退出 1；加 `--no-huawei` 可只同步 iOS / Google Play，避免这种失败；
 - 不要同时给同一个渠道运行云端 `sync:trigger` 和本地 `local:push`；
 - `/internal/import` 目前只支持 iOS App Store 与 Google Play，复用 `SYNC_HMAC_SECRET` HMAC 鉴权，请求体上限 256 KiB。
 
@@ -569,6 +569,8 @@ pnpm local:push
 6. 每天额外调用一次评论同步（`--dimension comments --app forum-dock`），同时更新两个华为渠道的评论快照。
 7. 每天额外调用一次 Google Play 数据同步（`--dimension googleplay --listing forum-dock-google-play`），重新读取安装、设备、评分和评论月报。
 8. 每天额外调用一次 iOS App Store 数据同步（`--dimension appstore --listing forum-dock-ios-app-store`），更新 Sales 日报、App Analytics 设备数据和 Customer Reviews。
+
+如果云端到 Apple / Google 的网络不稳定，可以把这两个来源改成在 Linux 本机每天 12:00 下载后导入：`pnpm local:seed -- --appstore --no-huawei && pnpm local:push -- --listing forum-dock-ios-app-store`，Google Play 同理；每个来源单独 cron、单独日志和锁，并且不要再保留同一 listing 的 08:00 云端同步任务。
 
 页面接口是只读的，不能从页面触发需要凭证的同步。同步接口的 HMAC 密钥必须只放在调度器的秘密变量里。
 

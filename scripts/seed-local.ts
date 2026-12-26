@@ -34,6 +34,7 @@ interface Options {
   comments: boolean
   googleplay: boolean
   appstore: boolean
+  noHuawei: boolean
   help: boolean
 }
 
@@ -53,6 +54,7 @@ function showHelp(): void {
     '  --comments           同步华为安卓 / 鸿蒙应用市场评论',
     '  --googleplay         同步 Google Play 安装、设备、评分和评论报表',
     '  --appstore           同步 iOS App Store 的 Sales 日报、设备数据和评论',
+    '  --no-huawei          跳过开头的华为安卓 / 鸿蒙下载报表（只同步其他指定来源时使用）',
     '  --help               显示帮助',
     '',
     '凭证：设置 HUAWEI_SERVICE_ACCOUNT_FILE 指向华为服务账号 private.json，',
@@ -79,6 +81,7 @@ function parseCliOptions(): Options {
       comments: { type: 'boolean', default: false },
       googleplay: { type: 'boolean', default: false },
       appstore: { type: 'boolean', default: false },
+      'no-huawei': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
     allowPositionals: false,
@@ -92,6 +95,7 @@ function parseCliOptions(): Options {
     comments: values.comments ?? false,
     googleplay: values.googleplay ?? false,
     appstore: values.appstore ?? false,
+    noHuawei: values['no-huawei'] ?? false,
     help: values.help ?? false,
   }
 }
@@ -129,42 +133,44 @@ async function main(): Promise<number> {
   const resolveCredential = createLocalCredentialResolver(process.env)
   let failures = 0
 
-  for (const app of APPS_CONFIG.apps) {
-    console.log(`\n应用：${app.name} (${app.id})`)
-    for (const listing of app.listings) {
-      if (listing.provider !== 'huawei-android' && listing.provider !== 'huawei-harmony') continue
-      try {
-        const existing = await readSnapshot(kv, listing)
-        const available = rangeOfSnapshot(existing)
-        let from = fromArg
-        let to = toArg
-        if (from === undefined || to === undefined) {
-          to = yesterday
-          from = available.latest === null
-            ? listing.statsFrom
-            : addDays(to, -6)
-        }
-        if (from > to!) {
-          console.error(`跳过 ${listing.id}：开始日期晚于结束日期`)
+  if (!options.noHuawei) {
+    for (const app of APPS_CONFIG.apps) {
+      console.log(`\n应用：${app.name} (${app.id})`)
+      for (const listing of app.listings) {
+        if (listing.provider !== 'huawei-android' && listing.provider !== 'huawei-harmony') continue
+        try {
+          const existing = await readSnapshot(kv, listing)
+          const available = rangeOfSnapshot(existing)
+          let from = fromArg
+          let to = toArg
+          if (from === undefined || to === undefined) {
+            to = yesterday
+            from = available.latest === null
+              ? listing.statsFrom
+              : addDays(to, -6)
+          }
+          if (from > to!) {
+            console.error(`跳过 ${listing.id}：开始日期晚于结束日期`)
+            failures += 1
+            continue
+          }
+          const ranges = splitInclusiveRanges(from, to!, HUAWEI_MAX_DAYS)
+          console.log(`同步 ${listing.id}: ${from} ~ ${to}，共 ${ranges.length} 段`)
+          for (const range of ranges) {
+            const result = await syncListing({
+              listing,
+              kv,
+              now,
+              from: range.from,
+              to: range.to,
+              resolveCredential,
+            })
+            console.log(`  ${range.from} ~ ${range.to}: ${result.rows} 行，合计 ${result.totals.totalDownloads}`)
+          }
+        } catch (error) {
           failures += 1
-          continue
+          console.error(`同步 ${listing.id} 失败：${rangeLimitError(error)}`)
         }
-        const ranges = splitInclusiveRanges(from, to!, HUAWEI_MAX_DAYS)
-        console.log(`同步 ${listing.id}: ${from} ~ ${to}，共 ${ranges.length} 段`)
-        for (const range of ranges) {
-          const result = await syncListing({
-            listing,
-            kv,
-            now,
-            from: range.from,
-            to: range.to,
-            resolveCredential,
-          })
-          console.log(`  ${range.from} ~ ${range.to}: ${result.rows} 行，合计 ${result.totals.totalDownloads}`)
-        }
-      } catch (error) {
-        failures += 1
-        console.error(`同步 ${listing.id} 失败：${rangeLimitError(error)}`)
       }
     }
   }
